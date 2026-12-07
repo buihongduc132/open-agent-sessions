@@ -120,8 +120,10 @@ export function statsWithCache(
   fingerprintOf: (path: string) => string | null = fileFingerprint,
 ): AdapterSessionStats[] {
   const rows: AdapterSessionStats[] = [];
+  const seen = new Set<string>();
   for (const path of paths) {
     const fp = fingerprintOf(path);
+    if (fp) seen.add(fp);
     const hit = fp ? cache.get(fp) : undefined;
     if (hit) {
       rows.push(hit);
@@ -135,6 +137,7 @@ export function statsWithCache(
       warn(`skipped ${path} (${(error as Error).message})`);
     }
   }
+  cache.retain?.(seen);
   void cache.flush();
   return rows;
 }

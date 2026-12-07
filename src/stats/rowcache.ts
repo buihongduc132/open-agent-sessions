@@ -9,6 +9,8 @@ import type { AdapterSessionStats } from "./types";
 export interface RowCache {
   get(fp: string): AdapterSessionStats | undefined;
   set(fp: string, row: AdapterSessionStats): void;
+  /** Drop every entry whose key is not in `keep` (deleted or rewritten files), so the cache cannot grow without bound. */
+  retain?(keep: Set<string>): void;
   flush(): Promise<void>;
 }
 
@@ -47,6 +49,15 @@ export function createRowCache(cacheDir: string): RowCache {
     set(fp, row) {
       load().set(fp, row);
       dirty = true;
+    },
+    retain(keep) {
+      const map = load();
+      for (const fp of [...map.keys()]) {
+        if (!keep.has(fp)) {
+          map.delete(fp);
+          dirty = true;
+        }
+      }
     },
     async flush() {
       if (!dirty) return;

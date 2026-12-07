@@ -59,6 +59,11 @@ async function defaultRunRemote(host: HostEntry, args: string[]): Promise<Remote
   return { exitCode: outcome, stdout, stderr };
 }
 
+/** Minimal shape guard: a malformed remote row must not make every later aggregation throw. */
+function isRowLike(row: unknown): boolean {
+  return !!row && typeof row === "object" && typeof (row as SessionStats).agent === "string" && typeof (row as SessionStats).alias === "string";
+}
+
 function coverageOf(rows: SessionStats[]): Record<string, number> {
   const out: Record<string, number> = {};
   for (const row of rows) {
@@ -78,7 +83,7 @@ async function pullRemote(
     const res = await run(host, ["stats", LOCAL_ONLY_FLAG, "--format", "rows"]);
     if (res.exitCode === 0) {
       const parsed = JSON.parse(res.stdout);
-      if (Array.isArray(parsed)) {
+      if (Array.isArray(parsed) && parsed.every(isRowLike)) {
         const rows = (parsed as SessionStats[]).map((r) => ({ ...r, host: host.name }));
         writeSnapshot(host.name, rows, opts.snapshotDir);
         return { rows, state: { name: host.name, state: "live", savedAt: new Date().toISOString() } };
