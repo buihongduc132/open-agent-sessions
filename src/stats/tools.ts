@@ -6,6 +6,10 @@ export type ToolClass =
   | { kind: "mcp"; server: string; tool: string }
   | { kind: "tool"; name: string };
 
+const MCP_RE = /^mcp__(.+?)__(.+)$/;
+
 export function classifyTool(name: string): ToolClass {
-  throw new Error("NOT_IMPLEMENTED: oas-dashboard classifyTool");
+  const m = MCP_RE.exec(name);
+  if (m && m[1] && m[2]) return { kind: "mcp", server: m[1], tool: m[2] };
+  return { kind: "tool", name };
 }
