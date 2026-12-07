@@ -17,13 +17,13 @@ expected="${2:-$(git -C "$repo_root" rev-parse --short origin/main)}"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
 
 # 1. Run the repo installer on the remote (script text goes over stdin; remote shell expands $HOME).
-ssh "${ssh_opts[@]}" "$host" 'OAS_INSTALL_DIR="$HOME/.oas" OAS_BIN_DIR="$HOME/.oas/bin" bash -s' \
+ssh "${ssh_opts[@]}" "$host" 'OAS_INSTALL_DIR="$HOME/.oas" OAS_BIN_DIR="$HOME/.oas/bin" bash -s # scripts/install.sh via stdin' \
   < "$repo_root/scripts/install.sh"
 
-# 2. Print the absolute oas path and its version line.
-out="$(ssh "${ssh_opts[@]}" "$host" 'p="$HOME/.oas/bin/oas"; echo "$p"; "$p" --version')"
-abs_path="$(printf '%s\n' "$out" | sed -n '1p')"
-version="$(printf '%s\n' "$out" | tail -n 1)"
+# 2. Resolve the remote home, build the absolute oas path, read its version line.
+home="$(ssh "${ssh_opts[@]}" "$host" 'printf %s "$HOME"')"
+abs_path="$home/.oas/bin/oas"
+version="$(ssh "${ssh_opts[@]}" "$host" "'$abs_path' --version" | tail -n 1)"
 sha="${version##* }"
 
 echo "oas path: $abs_path"
