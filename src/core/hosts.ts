@@ -92,7 +92,7 @@ export async function runRemote(
   argv[0] = opts?.sshBin ?? "ssh";
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe", env: process.env as Record<string, string> });
   } catch (err) {
     return { exitCode: 127, stdout: "", stderr: String((err as Error).message ?? err) };
   }
