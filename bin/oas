@@ -12,7 +12,9 @@ function writeAll(fd: 1 | 2, text: string): void {
     try {
       off += writeSync(fd, buf, off);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "EAGAIN") throw err;
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === "EPIPE") return; // reader closed (e.g. `| head`): drop the rest quietly
+      if (code !== "EAGAIN") throw err;
     }
   }
 }
