@@ -7,6 +7,7 @@ import {
 } from "./types";
 
 import { AGENT_ORDER, SUPPORTED_AGENTS } from "../core/constants";
+import { validateHosts } from "./hosts";
 
 const ALLOWED_AGENTS: AgentKind[] = SUPPORTED_AGENTS;
 const STORAGE_MODES: OpenCodeStorageMode[] = ["auto", "db", "jsonl"];
@@ -22,9 +23,16 @@ export function validateConfig(raw: unknown): Config {
     );
   }
 
-  const agentsRaw = (raw as Record<string, unknown>).agents;
+  const rawRecord = raw as Record<string, unknown>;
+  const hostName = validateHostName(rawRecord.host_name);
+  const hosts = validateHosts(rawRecord.hosts, hostName);
+  const hostFields: Pick<Config, "hosts" | "host_name"> = {};
+  if (hosts !== undefined) hostFields.hosts = hosts;
+  if (hostName !== undefined) hostFields.host_name = hostName;
+
+  const agentsRaw = rawRecord.agents;
   if (agentsRaw === undefined) {
-    return { agents: [] };
+    return { agents: [], ...hostFields };
   }
 
   if (!Array.isArray(agentsRaw)) {
@@ -57,7 +65,15 @@ export function validateConfig(raw: unknown): Config {
     return a.alias.localeCompare(b.alias);
   });
 
-  return { agents: sorted };
+  return { agents: sorted, ...hostFields };
+}
+
+function validateHostName(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    throw new Error(`Config validation error: "host_name" must be a non-empty string`);
+  }
+  return raw;
 }
 
 function validateAgentEntry(raw: unknown, index: number): AgentEntry {
