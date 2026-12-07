@@ -80,7 +80,7 @@ function resolveAgentPaths(config: Config, baseDir: string): Config {
     const resolved = resolvePath(pathValue, baseDir);
     return { ...record, path: resolved } as unknown as typeof entry;
   });
-  return { agents };
+  return { ...config, agents };
 }
 
 function resolvePath(pathValue: string, baseDir: string): string {

@@ -29,6 +29,7 @@ import type { SessionSummary, SessionDetail, TimeRangeOptions, SessionReadOption
 
 // Config imports
 import { loadConfigFromFile, type Config } from "../src/config";
+import { multiHostActive, notOnLocalHint, runMultiHost, runRemoteSession, versionString } from "../src/cli/multi-host";
 
 // Adapter imports
 import {
@@ -347,6 +348,45 @@ interface ParsedArgs {
   positional: string[];
 }
 
+/** Flags that never take a value (so they cannot swallow a following positional). */
+const BOOLEAN_FLAGS = new Set(["local-only"]);
+
+/**
+ * Multi-host flags (oas-multi-machine): split `--host <v>` / `--local-only` out of raw args.
+ * Returns the remaining args untouched and the parsed values (host=true when value missing).
+ */
+function splitHostFlags(argv: string[]): { rest: string[]; host: string | true | undefined; localOnly: boolean } {
+  const rest: string[] = [];
+  let host: string | true | undefined;
+  let localOnly = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--local-only") {
+      localOnly = true;
+    } else if (arg === "--host") {
+      if (i + 1 >= argv.length || argv[i + 1].startsWith("-")) {
+        host = true;
+      } else {
+        host = argv[i + 1];
+        i += 1;
+      }
+    } else {
+      rest.push(arg);
+    }
+  }
+  return { rest, host, localOnly };
+}
+
+/** True when `--host` names a remote machine (not local/all). */
+function isRemoteHost(host: string | true | undefined): host is string {
+  return typeof host === "string" && host !== "local" && host !== "all";
+}
+
+function noHostsEnv(): boolean {
+  const v = process.env.OAS_NO_HOSTS;
+  return v !== undefined && v !== "" && v !== "0";
+}
+
 function parseArgs(argv: string[]): ParsedArgs {
   const result: ParsedArgs = {
     command: "",
@@ -362,7 +402,7 @@ function parseArgs(argv: string[]): ParsedArgs {
       const key = arg.slice(2);
       
       // Handle --flag (boolean)
-      if (i + 1 >= argv.length || argv[i + 1].startsWith("-")) {
+      if (BOOLEAN_FLAGS.has(key) || i + 1 >= argv.length || argv[i + 1].startsWith("-")) {
         result.options[key] = true;
         i++;
         continue;
@@ -442,6 +482,42 @@ async function handleSessionsCommand(parsed: ParsedArgs): Promise<void> {
   process.exit(result.exitCode);
 }
 
+/** Original args after the subcommand name (drops leading `session` then the subcommand). */
+function rawSubArgs(): string[] {
+  const argv = process.argv.slice(2);
+  const start = argv[0] === "session" ? 2 : 1;
+  return argv.slice(start);
+}
+
+/**
+ * `--host <name>` on read/detail: forward over ssh and exit with the remote code.
+ * Returns normally when the host is absent/local (or hosts disabled) so the local flow runs.
+ */
+async function maybeRunRemoteSession(sub: "read" | "detail", parsed: ParsedArgs): Promise<void> {
+  const hostOpt = parsed.options["host"];
+  if (hostOpt === undefined) return;
+  if (hostOpt === true) {
+    console.error("Error: --host requires a value");
+    process.exit(1);
+  }
+  const hostName = String(hostOpt);
+  if (!isRemoteHost(hostName) || noHostsEnv()) return;
+  const { rest } = splitHostFlags(rawSubArgs());
+  const result = await runRemoteSession(sub, rest, loadConfig(), hostName);
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  process.exit(result.exitCode);
+}
+
+/** Append the "try --host" hint to a local not-found result when hosts are configured. */
+function withNotOnLocalHint(config: Config, result: { stdout: string; stderr: string; exitCode: number }) {
+  if (result.exitCode !== 1 || !/Session not found:/.test(result.stderr) || noHostsEnv()) return result;
+  const hint = notOnLocalHint(config);
+  if (!hint) return result;
+  const stderr = result.stderr.endsWith("\n") ? result.stderr : `${result.stderr}\n`;
+  return { ...result, stderr: `${stderr}${hint}\n` };
+}
+
 async function handleReadCommand(parsed: ParsedArgs): Promise<void> {
   // Validate --first is a number when provided
   if (parsed.options["first"] !== undefined) {
@@ -470,6 +546,8 @@ async function handleReadCommand(parsed: ParsedArgs): Promise<void> {
     }
   }
 
+  await maybeRunRemoteSession("read", parsed);
+
   const config = loadConfig();
   const getSession = createReadService(config);
 
@@ -496,9 +574,10 @@ async function handleReadCommand(parsed: ParsedArgs): Promise<void> {
     getSession,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
-  process.exit(result.exitCode);
+  const finalResult = withNotOnLocalHint(config, result);
+  process.stdout.write(finalResult.stdout);
+  process.stderr.write(finalResult.stderr);
+  process.exit(finalResult.exitCode);
 }
 
 async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
@@ -511,6 +590,25 @@ async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
   }
 
   const config = loadConfig();
+
+  const hostOpt = parsed.options["host"];
+  if (hostOpt === true) {
+    console.error("Error: --host requires a value");
+    process.exit(1);
+  }
+  const localOnly = parsed.options["local-only"] === true;
+  const wantsRemote = hostOpt !== undefined && isRemoteHost(String(hostOpt));
+  if (!localOnly && !noHostsEnv() && (multiHostActive(config, { localOnly }) || wantsRemote)) {
+    const { rest } = splitHostFlags(rawSubArgs());
+    const result = await runMultiHost(["session", "search"], rest, config, {
+      host: hostOpt === undefined ? undefined : String(hostOpt),
+      format: parsed.options["format"] as "text" | "json" | undefined,
+    });
+    process.stdout.write(result.stdout);
+    process.stderr.write(result.stderr);
+    process.exit(result.exitCode);
+  }
+
   const searchSessions = createSearchService(config);
 
   const result = await runSearchCommand({
@@ -559,6 +657,8 @@ async function handleDetailCommand(parsed: ParsedArgs): Promise<void> {
     }
   }
 
+  await maybeRunRemoteSession("detail", parsed);
+
   const config = loadConfig();
   const getSession = createDetailService(config);
 
@@ -579,9 +679,10 @@ async function handleDetailCommand(parsed: ParsedArgs): Promise<void> {
     getSession,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
-  process.exit(result.exitCode);
+  const finalResult = withNotOnLocalHint(config, result);
+  process.stdout.write(finalResult.stdout);
+  process.stderr.write(finalResult.stderr);
+  process.exit(finalResult.exitCode);
 }
 
 async function handleCloneCommand(parsed: ParsedArgs): Promise<void> {
@@ -727,6 +828,11 @@ function showHelp() {
   console.log("    --full              Show full titles (no truncation)");
   console.log("    --show-alias        Show all aliases including 'default'");
   console.log("");
+  console.log("  Multi-machine (list, search, read, detail):");
+  console.log("    --host NAME         Machine to query: a name from config 'hosts:', local, or all (default)");
+  console.log("    --local-only        Ignore config 'hosts:' and show this machine only");
+  console.log("    OAS_NO_HOSTS=1      Same as --local-only, for every command");
+  console.log("");
   console.log("Read Options:");
   console.log("    --last N               Last N messages (default: 10)");
   console.log("    --first N              First N messages");
@@ -759,6 +865,7 @@ function showHelp() {
   console.log("");
   console.log("Global Options:");
   console.log("    --help, -h             Show this help message");
+  console.log("    --version, -v          Show version and git commit");
   console.log("");
   console.log("Examples:");
   console.log("  oas session                         List recent sessions (default)");
@@ -935,6 +1042,37 @@ async function handleSessionListSubcommand(args: string[]): Promise<void> {
     }
   }
 
+  // Multi-host (oas-multi-machine): fan out to configured hosts unless --local-only / OAS_NO_HOSTS.
+  const hostOpt = parsed.options["host"];
+  if (hostOpt === true) {
+    console.error("Error: --host requires a value");
+    process.exit(1);
+  }
+  const localOnly = parsed.options["local-only"] === true;
+  delete parsed.options["host"];
+  delete parsed.options["local-only"];
+  if (!localOnly && !noHostsEnv()) {
+    const config = loadConfig();
+    const hostName = hostOpt === undefined ? undefined : String(hostOpt);
+    if (multiHostActive(config, { localOnly }) || isRemoteHost(hostName)) {
+      const { rest } = splitHostFlags(args);
+      const positionalLimit = Number(parsed.positional[0] ?? parsed.command);
+      const limit = typeof parsed.options["limit"] === "number"
+        ? (parsed.options["limit"] as number)
+        : Number.isInteger(positionalLimit) && positionalLimit > 0 && (parsed.positional[0] ?? parsed.command)
+          ? positionalLimit
+          : undefined;
+      const result = await runMultiHost(["session", "list"], rest, config, {
+        host: hostName,
+        format: parsed.options["format"] as "text" | "json" | undefined,
+        limit,
+      });
+      process.stdout.write(result.stdout);
+      process.stderr.write(result.stderr);
+      process.exit(result.exitCode);
+    }
+  }
+
   // Detect time-range flags → route to sessions handler
   const hasTimeFlags = parsed.options["last"] !== undefined
     || parsed.options["since"] !== undefined
@@ -979,6 +1117,11 @@ async function main() {
   
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
     showHelp();
+    return;
+  }
+
+  if (argv[0] === "--version" || argv[0] === "-v") {
+    console.log(versionString());
     return;
   }
 

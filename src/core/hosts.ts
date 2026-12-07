@@ -4,6 +4,9 @@
  * flow/plans/2026-12-07-multi-machine.md).
  */
 import type { HostEntry } from "../config/types";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { SessionSummary } from "./types";
 
 /** ssh flags, exactly, in this order [G1]. */
@@ -20,7 +23,7 @@ export const CACHE_FILE_MODE = 0o600;
 export const CACHE_DIR_MODE = 0o700;
 
 export type HostResult =
-  | { host: string; ok: true; rows: SessionSummary[] }
+  | { host: string; ok: true; rows: SessionSummary[]; /** Remote exited non-zero but printed valid JSON. */ warning?: string }
   | { host: string; ok: false; error: string; cache?: { rows: SessionSummary[]; ts: string } };
 
 export interface PullOpts {
@@ -54,60 +57,170 @@ export const hostMsg = {
 
 /** `~/.cache/oas/hosts` (honours XDG_CACHE_HOME when set). */
 export function defaultCacheDir(): string {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine defaultCacheDir");
+  const xdg = process.env.XDG_CACHE_HOME;
+  const base = xdg && xdg.length > 0 ? xdg : join(homedir(), ".cache");
+  return join(base, "oas", "hosts");
 }
 
 /** POSIX single-quote escaper: wraps in '...', turns each ' into '\'' . Safe for `sh -c`. [G6] */
-export function shellQuote(_arg: string): string {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine shellQuote");
+export function shellQuote(arg: string): string {
+  return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 /**
  * ssh argv: ["ssh", ...SSH_BASE_ARGS, host.ssh, "<quoted host.oas> <quoted sub...> --local-only <quoted args...>"].
  * `args` must not already contain --local-only/--host (caller strips). [G1] [G2] [G6]
  */
-export function buildRemoteCommand(_host: HostEntry, _sub: string[], _args: string[]): string[] {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine buildRemoteCommand");
+export function buildRemoteCommand(host: HostEntry, sub: string[], args: string[]): string[] {
+  const parts = [
+    shellQuote(host.oas),
+    ...sub.map(shellQuote),
+    LOCAL_ONLY_FLAG,
+    ...args.map(shellQuote),
+  ];
+  return ["ssh", ...SSH_BASE_ARGS, host.ssh, parts.join(" ")];
 }
 
 /** Raw passthrough run (used by T4 read/detail). Kills ssh after host.timeout_s. */
 export async function runRemote(
-  _host: HostEntry,
-  _sub: string[],
-  _args: string[],
-  _opts?: PullOpts,
+  host: HostEntry,
+  sub: string[],
+  args: string[],
+  opts?: PullOpts,
 ): Promise<RemoteRun> {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine runRemote");
+  const argv = buildRemoteCommand(host, sub, args);
+  argv[0] = opts?.sshBin ?? "ssh";
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(argv, { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  } catch (err) {
+    return { exitCode: 127, stdout: "", stderr: String((err as Error).message ?? err) };
+  }
+
+  const stdoutP = new Response(proc.stdout as ReadableStream).text().catch(() => "");
+  const stderrP = new Response(proc.stderr as ReadableStream).text().catch(() => "");
+
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), host.timeout_s * 1000);
+  });
+  const outcome = await Promise.race([proc.exited, timeout]);
+  if (timer) clearTimeout(timer);
+
+  if (outcome === "timeout") {
+    // Do not await the pipes: a grandchild may keep them open after ssh dies.
+    try {
+      proc.kill(9);
+    } catch {
+      // already gone
+    }
+    return { exitCode: 124, stdout: "", stderr: hostMsg.timedOut(host.name, host.timeout_s) };
+  }
+  const [stdout, stderr] = await Promise.all([stdoutP, stderrP]);
+  return { exitCode: outcome, stdout, stderr };
+}
+
+function cachePath(name: string, dir: string): string {
+  return join(dir, `${name.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
 }
 
 /** Returns cached rows + ISO ts, or null when absent/unreadable. */
-export function readCache(_name: string, _dir?: string): { rows: SessionSummary[]; ts: string } | null {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine readCache");
+export function readCache(name: string, dir?: string): { rows: SessionSummary[]; ts: string } | null {
+  try {
+    const path = cachePath(name, dir ?? defaultCacheDir());
+    if (!existsSync(path)) return null;
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { ts?: unknown; rows?: unknown };
+    if (typeof parsed.ts !== "string" || !Array.isArray(parsed.rows)) return null;
+    return { rows: parsed.rows as SessionSummary[], ts: parsed.ts };
+  } catch {
+    return null;
+  }
 }
 
 /** Writes `<dir>/<name>.json` mode 0600 (dir 0700). Metadata rows only. [G10] */
-export function writeCache(_name: string, _rows: SessionSummary[], _dir?: string): void {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine writeCache");
+export function writeCache(name: string, rows: SessionSummary[], dir?: string): void {
+  const target = dir ?? defaultCacheDir();
+  mkdirSync(target, { recursive: true, mode: CACHE_DIR_MODE });
+  try {
+    chmodSync(target, CACHE_DIR_MODE);
+  } catch {
+    // not owner of a pre-existing dir: leave as is
+  }
+  const path = cachePath(name, target);
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ ts: new Date().toISOString(), rows }), { mode: CACHE_FILE_MODE });
+  chmodSync(tmp, CACHE_FILE_MODE);
+  renameSync(tmp, path);
+}
+
+function parseRows(stdout: string): SessionSummary[] | null {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    return Array.isArray(parsed) ? (parsed as SessionSummary[]) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Pull one host: ssh runner + JSON parse + tag `host` + cache write/fallback. Never throws. */
 export async function pullHost(
-  _host: HostEntry,
-  _sub: string[],
-  _args: string[],
-  _opts?: PullOpts,
+  host: HostEntry,
+  sub: string[],
+  args: string[],
+  opts?: PullOpts,
 ): Promise<HostResult> {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine pullHost");
+  const run = await runRemote(host, sub, args, opts);
+  const parsed = parseRows(run.stdout);
+
+  if (parsed) {
+    const rows = parsed.map((row) => ({ ...row, host: host.name }));
+    try {
+      writeCache(host.name, rows, opts?.cacheDir);
+    } catch {
+      // cache is best effort; live rows still returned
+    }
+    const result: HostResult = { host: host.name, ok: true, rows };
+    if (run.exitCode !== 0) {
+      result.warning = `${host.name}: remote oas exited with code ${run.exitCode}`;
+    }
+    return result;
+  }
+
+  if (run.exitCode === 0) {
+    return { host: host.name, ok: false, error: hostMsg.nonJson(host.name) };
+  }
+
+  let error: string;
+  if (run.exitCode === 124 && run.stderr.includes(hostMsg.timedOut(host.name, host.timeout_s))) {
+    error = hostMsg.timedOut(host.name, host.timeout_s);
+  } else if (run.exitCode === 255) {
+    error = hostMsg.unreachable(host.name);
+  } else {
+    error = `${host.name}: remote oas exited with code ${run.exitCode}`;
+  }
+  const cache = readCache(host.name, opts?.cacheDir) ?? undefined;
+  return cache ? { host: host.name, ok: false, error, cache } : { host: host.name, ok: false, error };
 }
 
 /** Parallel pullHost over all hosts; result order = input order. Never throws. */
 export async function pullHosts(
-  _hosts: HostEntry[],
-  _sub: string[],
-  _args: string[],
-  _opts?: PullOpts,
+  hosts: HostEntry[],
+  sub: string[],
+  args: string[],
+  opts?: PullOpts,
 ): Promise<HostResult[]> {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine pullHosts");
+  return Promise.all(
+    hosts.map((host) =>
+      pullHost(host, sub, args, opts).catch(
+        (err): HostResult => ({ host: host.name, ok: false, error: `${host.name}: ${String((err as Error)?.message ?? err)}` }),
+      ),
+    ),
+  );
+}
+
+function ts(row: SessionSummary): number {
+  const t = Date.parse(row.updated_at);
+  return Number.isNaN(t) ? 0 : t;
 }
 
 /**
@@ -116,9 +229,24 @@ export async function pullHosts(
  * warnings = one stderr line per failed host (hostMsg.warning / hostMsg.staleCache).
  */
 export function mergeRows(
-  _local: SessionSummary[],
-  _results: HostResult[],
-  _limit?: number,
+  local: SessionSummary[],
+  results: HostResult[],
+  limit?: number,
 ): { rows: SessionSummary[]; warnings: string[] } {
-  throw new Error("NOT_IMPLEMENTED: oas-multi-machine mergeRows");
+  const rows: SessionSummary[] = [...local];
+  const warnings: string[] = [];
+  for (const result of results) {
+    if (result.ok) {
+      rows.push(...result.rows);
+      if (result.warning) warnings.push(hostMsg.warning(result.warning));
+    } else if (result.cache) {
+      rows.push(...result.cache.rows.map((row) => ({ ...row, host: result.host, stale: true })));
+      warnings.push(hostMsg.staleCache(result.host, result.cache.ts));
+    } else {
+      warnings.push(hostMsg.warning(result.error));
+    }
+  }
+  rows.sort((a, b) => ts(b) - ts(a));
+  const capped = limit !== undefined && limit > 0 ? rows.slice(0, limit) : rows;
+  return { rows: capped, warnings };
 }
