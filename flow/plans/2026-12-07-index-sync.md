@@ -204,6 +204,6 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 | round | plan SHA | gotcha (open/closed) | tech-lead (open/closed) | strip [OEn] removed | (a) | (b) | @V session + verdict |
 |---|---|---|---|---|---|---|---|
 | 1 | 5b4cca2 | 5 open / 0 | 1 open / 0 | 0 | FAIL | n/a | verifier-inline (no session id) CONTINUE |
-| 2 | (this commit) | R1-F1..F4,F6 closed in body | R1-F5 closed in body | 0 | pending | pending | pending |
+| 2 | e1c9c63 | R1-F1..F4,F6 closed; 0 new | R1-F5 closed; 2 new open (R2-F1 cron PATH has no bun, R2-F2 flock lock dir + exit code) | 0 | FAIL | n/a | verifier-inline (no session id) CONTINUE |
 
 Round 1 findings R1-F1..R1-F6 closed in body (see Self-review "Round-1 closure").
