@@ -6,6 +6,7 @@ import {
   OpenCodeStorageMode,
 } from "./types";
 
+import { validateQuotaCaps } from "../stats/quota";
 import { AGENT_ORDER, SUPPORTED_AGENTS } from "../core/constants";
 
 const ALLOWED_AGENTS: AgentKind[] = SUPPORTED_AGENTS;
@@ -22,9 +23,10 @@ export function validateConfig(raw: unknown): Config {
     );
   }
 
+  const extras = validateExtras(raw as Record<string, unknown>);
   const agentsRaw = (raw as Record<string, unknown>).agents;
   if (agentsRaw === undefined) {
-    return { agents: [] };
+    return { agents: [], ...extras };
   }
 
   if (!Array.isArray(agentsRaw)) {
@@ -57,7 +59,23 @@ export function validateConfig(raw: unknown): Config {
     return a.alias.localeCompare(b.alias);
   });
 
-  return { agents: sorted };
+  return { agents: sorted, ...extras };
+}
+
+/** oas-dashboard: optional `quota` and `host_name`, carried on every return path. */
+function validateExtras(record: Record<string, unknown>): Pick<Config, "quota" | "host_name"> {
+  const extras: Pick<Config, "quota" | "host_name"> = {};
+  if (record.quota !== undefined && record.quota !== null) {
+    extras.quota = validateQuotaCaps(record.quota);
+  }
+  const hostName = record.host_name;
+  if (hostName !== undefined && hostName !== null) {
+    if (typeof hostName !== "string" || hostName.trim() === "") {
+      throw new Error('Config validation error: "host_name" must be a non-empty string');
+    }
+    extras.host_name = hostName.trim();
+  }
+  return extras;
 }
 
 function validateAgentEntry(raw: unknown, index: number): AgentEntry {
