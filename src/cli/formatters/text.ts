@@ -10,6 +10,7 @@
  * - ID truncation for readability
  */
 
+import { ageText } from "../../core/index-sync";
 import { SessionSummary, SessionDetail, SessionMessage, SessionPart } from "../../core/types";
 import { formatRoleBadge, formatMetadata } from "../utils/colors";
 import { normalizeTitle } from "../utils/agents";
@@ -63,7 +64,8 @@ export function formatSessionRow(session: SessionSummary, opts?: FormatSessionRo
     : `${label} ${roleTag} ${title} (${session.id})`;
   const row = withHostMarks(base, session);
 
-  return opts?.full ? row : truncateText(row, 100);
+  const body = opts?.full ? row : truncateText(row, 100);
+  return withSyncedSuffix(body, session);
 }
 
 /**
@@ -366,9 +368,14 @@ export function formatSessionRowSimple(session: { agent: string; alias: string; 
   const rawTitle = session.title.trim().length > 0 ? session.title : session.id;
   const title = rawTitle === session.id ? rawTitle : sanitizeTitle(rawTitle);
   if (title === session.id) {
-    return withHostMarks(`${label} ${session.id}`, session);
+    return withSyncedSuffix(withHostMarks(`${label} ${session.id}`, session), session);
   }
-  return withHostMarks(`${label} ${title} (${session.id})`, session);
+  return withSyncedSuffix(withHostMarks(`${label} ${title} (${session.id})`, session), session);
+}
+
+/** Index-sync mark: ` (synced <age> ago)` only when synced_at is set; appended after any truncation. */
+function withSyncedSuffix(row: string, session: { synced_at?: string }): string {
+  return session.synced_at !== undefined ? `${row} (synced ${ageText(session.synced_at)} ago)` : row;
 }
 
 /** Multi-host marks: `[host] ` prefix when host set, ` (stale)` suffix when stale. */

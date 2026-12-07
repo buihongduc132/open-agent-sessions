@@ -114,6 +114,14 @@ export async function runListCommand(options: ListOptions): Promise<CliResult> {
     sessions = sessions.filter((s) => !s.parentSessionId);
   }
 
+  if (options.decorate) {
+    try {
+      sessions = await options.decorate(sessions);
+    } catch (error) {
+      return errorResult(errorMessage(error));
+    }
+  }
+
   const stderr = formatErrors(result.errors);
   if (options.format !== undefined && options.format !== "text" && options.format !== "json") {
     return errorResult(`Invalid --format value: must be 'text' or 'json'.`);
