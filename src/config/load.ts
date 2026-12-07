@@ -50,7 +50,7 @@ export function loadConfigFromFile(path: string): Config {
 
 export function parseConfigText(contents: string, sourcePath = "<config>"): Config {
   if (contents.trim().length === 0) {
-    return { agents: [] };
+    return validateConfig(null);
   }
 
   let data: unknown;
@@ -61,7 +61,7 @@ export function parseConfigText(contents: string, sourcePath = "<config>"): Conf
   }
 
   if (data === null) {
-    return { agents: [] };
+    return validateConfig(null);
   }
 
   return validateConfig(data);

@@ -13,14 +13,16 @@ function tempPath(): string {
 }
 
 describe("config loader", () => {
-  test("empty file yields empty config", () => {
+  test("empty file yields default agents", () => {
     const config = parseConfigText("\n\n");
-    expect(config.agents).toEqual([]);
+    expect(config.agentsDefaulted).toBe(true);
+    expect(config.agents.map((a) => a.agent)).toContain("hermes");
   });
 
-  test("null YAML yields empty config", () => {
+  test("null YAML yields default agents", () => {
     const config = parseConfigText("null\n");
-    expect(config.agents).toEqual([]);
+    expect(config.agentsDefaulted).toBe(true);
+    expect(config.agents.length).toBeGreaterThan(0);
   });
 
   test("top-level list is rejected", () => {
@@ -35,9 +37,18 @@ describe("config loader", () => {
     );
   });
 
-  test("missing agents yields empty config", () => {
+  test("missing agents key yields default agents (not zero)", () => {
     const config = parseConfigText("foo: bar\n");
+    expect(config.agentsDefaulted).toBe(true);
+    expect(config.agents.map((a) => a.agent)).toEqual(
+      expect.arrayContaining(["opencode", "codex", "hermes", "zcode", "pi", "grok"]),
+    );
+  });
+
+  test("explicit empty agents list stays empty", () => {
+    const config = parseConfigText("agents: []\n");
     expect(config.agents).toEqual([]);
+    expect(config.agentsDefaulted).toBeUndefined();
   });
 
   test("agents must be a list", () => {

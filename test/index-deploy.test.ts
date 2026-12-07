@@ -144,6 +144,40 @@ describe("oas-hosts-config.sh (oas-index-sync T7) [C23][C24][D16]", () => {
     expect(count(text, BEGIN)).toBe(1);
   });
 
+  test("user agents list is untouched by the script; run twice -> one block, same file", () => {
+    mkdirSync(dirname(cfgPath(home)), { recursive: true });
+    const agents = "agents:\n  - agent: pi\n    alias: pi\n    enabled: true\n  - agent: grok\n    alias: grok\n    enabled: true\n";
+    writeFileSync(cfgPath(home), agents);
+    expect(sh(HOSTS_CFG, peerArgs).status).toBe(0);
+    const once = readFileSync(cfgPath(home), "utf8");
+    expect(sh(HOSTS_CFG, peerArgs).status).toBe(0);
+    const twice = readFileSync(cfgPath(home), "utf8");
+    expect(twice).toBe(once);
+    expect(twice.startsWith(agents)).toBe(true);
+    expect(count(twice, BEGIN)).toBe(1);
+    expect(loadConfigFromFile(cfgPath(home)).agents.map((a) => a.agent).sort()).toEqual(["grok", "pi"]);
+  });
+
+  test("hosts-only file written by the script still discovers agents; explicit agents: [] stays empty", () => {
+    expect(sh(HOSTS_CFG, peerArgs).status).toBe(0);
+    const cfg = loadConfigFromFile(cfgPath(home));
+    expect(cfg.agentsDefaulted).toBe(true);
+    expect(cfg.agents.map((a) => a.agent)).toEqual(expect.arrayContaining(["opencode", "hermes", "pi"]));
+    writeFileSync(cfgPath(home), `agents: []\n${readFileSync(cfgPath(home), "utf8")}`);
+    expect(loadConfigFromFile(cfgPath(home)).agents).toEqual([]);
+  });
+
+  test("CLI with hosts-only HOME config in a bare cwd knows the default agents", async () => {
+    expect(sh(HOSTS_CFG, peerArgs).status).toBe(0);
+    const cwd = join(work, "barecwd");
+    mkdirSync(cwd, { recursive: true });
+    const r = await runCLI(["session", "list", "--local-only", "--all", "--format", "json", "--agent", "hermes"], 20000, {
+      cwd,
+      env: { HOME: home },
+    });
+    expect(r.stderr).not.toContain("Unknown agent");
+  });
+
   test("a hosts: key outside the block leaves the file byte-identical, prints the message, exit 0", () => {
     mkdirSync(dirname(cfgPath(home)), { recursive: true });
     const own = "host_name: main4\nhosts:\n  - name: mine\n    ssh: mine-ssh\n    oas: /x/oas\n";

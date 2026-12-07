@@ -18,6 +18,16 @@ function writeRaw(filePath: string, payload: string): void {
 }
 
 describe("claude adapter", () => {
+  test("workflow journal.jsonl event logs are not sessions and do not break listing", () => {
+    const dir = tempDir();
+    writeSession(join(dir, "ses_ok.jsonl"), [{ type: "user", timestamp: "2026-02-01T01:00:00Z", content: "Hi" }]);
+    const wf = join(dir, "proj", "sid", "subagents", "workflows", "wf_1");
+    mkdirSync(wf, { recursive: true });
+    writeSession(join(wf, "journal.jsonl"), [{ type: "launched" }]);
+    const adapter = createClaudeAdapter({ agent: "claude", alias: "main", enabled: true, path: dir });
+    expect(adapter.listSessions().map((x) => x.id)).toEqual(["ses_ok"]);
+  });
+
   test("maps session fields from claude JSONL", () => {
     const dir = tempDir();
     const filePath = join(dir, "ses_123.jsonl");

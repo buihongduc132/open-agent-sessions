@@ -27,7 +27,7 @@ describe("hosts config (oas-multi-machine T1)", () => {
 
   test("config with only hosts (no agents key) still parses hosts", () => {
     const cfg = parseConfigText("hosts:\n  - name: a\n    ssh: sa\n    oas: /x/oas\n");
-    expect(cfg.agents).toEqual([]);
+    expect(cfg.agents.length).toBeGreaterThan(0);
     expect(cfg.hosts?.[0].name).toBe("a");
   });
 

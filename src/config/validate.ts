@@ -15,7 +15,7 @@ const STORAGE_MODES: OpenCodeStorageMode[] = ["auto", "db", "jsonl"];
 
 export function validateConfig(raw: unknown): Config {
   if (raw === null || raw === undefined) {
-    return { agents: [] };
+    return { agents: defaultAgents(), agentsDefaulted: true };
   }
 
   if (!isPlainObject(raw)) {
@@ -36,7 +36,8 @@ export function validateConfig(raw: unknown): Config {
 
   const agentsRaw = rawRecord.agents;
   if (agentsRaw === undefined) {
-    return { agents: [], ...hostFields };
+    // No `agents:` key (e.g. a hosts-only file) must not disable local discovery; explicit `agents: []` stays empty.
+    return { agents: defaultAgents(), agentsDefaulted: true, ...hostFields };
   }
 
   if (!Array.isArray(agentsRaw)) {
@@ -70,6 +71,15 @@ export function validateConfig(raw: unknown): Config {
   });
 
   return { agents: sorted, ...hostFields };
+}
+
+/** Agents used when the config has no `agents:` key: every adapter that needs no path (claude is added by the caller). */
+export function defaultAgents(): AgentEntry[] {
+  const kinds: AgentKind[] = ["opencode", "codex", "hermes", "zcode", "gemini", "antigravity", "pi", "grok"];
+  return kinds
+    .map((agent) => ({ agent, alias: agent === "opencode" ? "default" : agent, enabled: true }) as AgentEntry)
+    .map((e) => (e.agent === "opencode" ? ({ ...e, storage: { mode: "auto" } } as AgentEntry) : e))
+    .sort((a, b) => AGENT_ORDER[a.agent] - AGENT_ORDER[b.agent] || a.alias.localeCompare(b.alias));
 }
 
 function validateHostName(raw: unknown): string | undefined {

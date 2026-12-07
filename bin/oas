@@ -48,6 +48,7 @@ import type { SessionSummary, SessionDetail, TimeRangeOptions, SessionReadOption
 
 // Config imports
 import { loadConfigFromFile, type Config } from "../src/config";
+import { withDefaultClaude } from "../src/stats/runtime";
 import { attachSnippets, defaultSnippetCachePath } from "../src/core/snippet";
 import { parseLastDuration, parseTimestamp } from "../src/cli/utils/time-parser";
 import type { ReplicaQuery } from "../src/core/index-sync";
@@ -98,7 +99,8 @@ function loadConfig(): Config {
   for (const path of configPaths) {
     if (existsSync(path)) {
       try {
-        return loadConfigFromFile(path);
+        const loaded = loadConfigFromFile(path);
+        return loaded.agentsDefaulted ? withDefaultClaude(loaded) : loaded;
       } catch (error) {
         console.error(`Failed to load config from ${path}: ${error instanceof Error ? error.message : String(error)}`);
         process.exit(1);
