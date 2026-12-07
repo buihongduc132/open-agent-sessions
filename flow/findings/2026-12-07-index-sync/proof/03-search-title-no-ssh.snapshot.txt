@@ -1,0 +1,12 @@
+$ bash -c : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shim:$PATH; time (O session search --text workspace | head -3 | cut -c1-130); echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+[main2] [hermes:hermes] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a7dcf26dda8a) (synced 0m ago)
+[main2] [hermes:hermes] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997ab20) (synced 0m ago)
+[main2] [hermes:hermes] Set up cursor bot workspace #20 (746ebfa6-36e3-4b8e-ae18-dfe875712afb) (synced 0m ago)
+ssh calls: 0
+--- stderr
+
+real	0m0.399s
+user	0m0.398s
+sys	0m0.115s
+--- exit 0

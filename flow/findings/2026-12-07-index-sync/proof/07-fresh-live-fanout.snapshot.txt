@@ -1,0 +1,9 @@
+$ bash -c : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shim:$PATH; O session list --limit 3 --fresh | cut -c1-130; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"; cut -c1-110 /tmp/oas-idx/ssh-calls.log | head -3
+--- stdout
+[main2] [hermes:hermes] [main] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a...
+[main2] [hermes:hermes] [main] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997...
+[main2] [hermes:hermes] [main] Set up cursor bot workspace #20 (746ebfa6-36e3-4b8e-ae18-dfe875712...
+ssh calls: 1
+ssh called: -o BatchMode=yes -o ConnectTimeout=5 bhd-main4 '/tmp/oas-idx/remote-oas.sh' 'session' 'list' --loc
+--- stderr
+--- exit 0
