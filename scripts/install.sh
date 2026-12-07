@@ -200,8 +200,16 @@ if [ ! -f "\$OAS_BIN" ]; then
     exit 1
 fi
 
-# Run the CLI with Bun
-exec bun run "\$OAS_BIN" "\$@"
+# Run the CLI with Bun (non-interactive shells may lack ~/.bun/bin on PATH)
+if command -v bun >/dev/null 2>&1; then
+    BUN_BIN="bun"
+elif [ -x "\$HOME/.bun/bin/bun" ]; then
+    BUN_BIN="\$HOME/.bun/bin/bun"
+else
+    echo "Error: bun not found on PATH or in \$HOME/.bun/bin" >&2
+    exit 127
+fi
+exec "\$BUN_BIN" run "\$OAS_BIN" "\$@"
 WRAPPER_EOF
     
     chmod +x "$wrapper_script"

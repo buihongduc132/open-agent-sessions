@@ -84,12 +84,17 @@ describe("buildRemoteCommand [C2][C8][G1][G2]", () => {
     expect(argv.slice(1, 5)).toEqual(["-o", "BatchMode=yes", "-o", "ConnectTimeout=5"]);
     expect(argv[5]).toBe("bhd-main2");
     expect(argv.length).toBe(7);
-    expect(argv[6]).toBe(`'/home/fake/.oas/bin/oas' 'session' 'list' --local-only '--limit' '5'`);
+    expect(argv[6]).toBe(`PATH="$HOME/.bun/bin:$PATH" '/home/fake/.oas/bin/oas' 'session' 'list' --local-only '--limit' '5'`);
   });
 
   test("uses absolute host.oas, never bare oas", () => {
     const cmd = buildRemoteCommand(MAIN2, ["session", "read"], ["x"])[6];
-    expect(cmd.startsWith("'/home/fake/.oas/bin/oas' ")).toBe(true);
+    expect(cmd.startsWith(`PATH="$HOME/.bun/bin:$PATH" '/home/fake/.oas/bin/oas' `)).toBe(true);
+  });
+
+  test("prefixes remote PATH with $HOME/.bun/bin (non-interactive ssh lacks bun)", () => {
+    const cmd = buildRemoteCommand(MAIN2, ["session", "list"], [])[6];
+    expect(cmd.startsWith(`PATH="$HOME/.bun/bin:$PATH" `)).toBe(true);
   });
 
   test("hostile args stay inside single quotes", () => {
