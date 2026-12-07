@@ -1,86 +1,86 @@
 - banner
-  - heading "OAS usage" [level=1, ref=e3495]
+  - heading "OAS usage" [level=1, ref=e3438]
   - generic "Machines"
-    - StaticText "bhd-main4 · 1 min ago"
+    - StaticText "bhd-main4 · just now"
     - StaticText "ghost-host · offline · cached 2 d ago"
 - main
   - LabelText
     - StaticText "Group by"
-  - combobox "Group by" [expanded=false, ref=e3496]: Agent
+  - combobox "Group by" [expanded=false, ref=e3439]: Agent
     - MenuListPopup
-      - option "Project" [ref=e3505]
-      - option "Agent" [selected, ref=e3506]
-      - option "Model" [ref=e3507]
-      - option "Host" [ref=e3508]
+      - option "Project" [ref=e3448]
+      - option "Agent" [selected, ref=e3449]
+      - option "Model" [ref=e3450]
+      - option "Host" [ref=e3451]
   - LabelText
     - StaticText "Then by"
-  - combobox "Then by" [expanded=false, ref=e3497]: None
+  - combobox "Then by" [expanded=false, ref=e3440]: None
     - MenuListPopup
-      - option "None" [selected, ref=e3509]
-      - option "Project" [ref=e3510]
-      - option "Agent" [ref=e3511]
-      - option "Model" [ref=e3512]
-      - option "Host" [ref=e3513]
+      - option "None" [selected, ref=e3452]
+      - option "Project" [ref=e3453]
+      - option "Agent" [ref=e3454]
+      - option "Model" [ref=e3455]
+      - option "Host" [ref=e3456]
   - group "Stats"
     - Legend
       - StaticText "Stats"
     - generic
-      - checkbox "Sessions" [checked=true, ref=e3514]
-      - checkbox "Messages" [checked=false, ref=e3515]
-      - checkbox "Tokens" [checked=true, ref=e3516]
-      - checkbox "Active time" [checked=false, ref=e3517]
-      - checkbox "Tool calls" [checked=false, ref=e3518]
-      - checkbox "MCP calls" [checked=false, ref=e3519]
-      - checkbox "Skill calls" [checked=false, ref=e3520]
+      - checkbox "Sessions" [checked=true, ref=e3457]
+      - checkbox "Messages" [checked=false, ref=e3458]
+      - checkbox "Tokens" [checked=true, ref=e3459]
+      - checkbox "Active time" [checked=false, ref=e3460]
+      - checkbox "Tool calls" [checked=false, ref=e3461]
+      - checkbox "MCP calls" [checked=false, ref=e3462]
+      - checkbox "Skill calls" [checked=false, ref=e3463]
   - generic "Filters"
-    - button "claude" [ref=e3498]
-    - button "hermes" [ref=e3499]
-    - button "codex" [ref=e3500]
-    - button "zcode" [ref=e3501]
-    - button "grok" [ref=e3502]
-    - button "opencode" [ref=e3503]
-    - button "pi" [ref=e3504]
+    - button "claude" [ref=e3441]
+    - button "hermes" [ref=e3442]
+    - button "codex" [ref=e3443]
+    - button "zcode" [ref=e3444]
+    - button "grok" [ref=e3445]
+    - button "opencode" [ref=e3446]
+    - button "pi" [ref=e3447]
   - generic
     - StaticText "2.1M / 5B tokens this day"
-    - StaticText "192 / 2000 sessions this week"
+    - StaticText "194 / 2000 sessions this week"
   - paragraph
-    - StaticText "6717 sessions"
+    - StaticText "6719 sessions"
   - table
     - rowgroup
       - row
-        - columnheader "Agent" [ref=e3542]
-        - columnheader "Sessions" [ref=e3543]
-        - columnheader "Tokens" [ref=e3544]
+        - columnheader "Agent" [ref=e3485]
+        - columnheader "Sessions" [ref=e3486]
+        - columnheader "Tokens" [ref=e3487]
     - row
-      - cell "claude" [ref=e3521]
-      - cell "3588" [ref=e3522]
-      - cell "221.3M~" [ref=e3523]
+      - cell "claude" [ref=e3464]
+      - cell "3590" [ref=e3465]
+      - cell "221.4M~" [ref=e3466]
     - row
-      - cell "hermes" [ref=e3524]
-      - cell "2231" [ref=e3525]
-      - cell "78.5M" [ref=e3526]
+      - cell "hermes" [ref=e3467]
+      - cell "2231" [ref=e3468]
+      - cell "78.5M" [ref=e3469]
     - row
-      - cell "codex" [ref=e3527]
-      - cell "563" [ref=e3528]
-      - cell "2.7B" [ref=e3529]
+      - cell "codex" [ref=e3470]
+      - cell "563" [ref=e3471]
+      - cell "2.7B" [ref=e3472]
     - row
-      - cell "zcode" [ref=e3530]
-      - cell "303" [ref=e3531]
-      - cell "n/a" [ref=e3532]
+      - cell "zcode" [ref=e3473]
+      - cell "303" [ref=e3474]
+      - cell "n/a" [ref=e3475]
     - row
-      - cell "grok" [ref=e3533]
-      - cell "19" [ref=e3534]
-      - cell "n/a" [ref=e3535]
+      - cell "grok" [ref=e3476]
+      - cell "19" [ref=e3477]
+      - cell "n/a" [ref=e3478]
     - row
-      - cell "opencode" [ref=e3536]
-      - cell "12" [ref=e3537]
-      - cell "0" [ref=e3538]
+      - cell "opencode" [ref=e3479]
+      - cell "12" [ref=e3480]
+      - cell "0" [ref=e3481]
     - row
-      - cell "pi" [ref=e3539]
-      - cell "1" [ref=e3540]
-      - cell "0" [ref=e3541]
+      - cell "pi" [ref=e3482]
+      - cell "1" [ref=e3483]
+      - cell "0" [ref=e3484]
     - rowgroup
       - row
-        - cell "Total" [ref=e3545]
-        - cell "6717" [ref=e3546]
-        - cell "3B~" [ref=e3547]
+        - cell "Total" [ref=e3488]
+        - cell "6719" [ref=e3489]
+        - cell "3B~" [ref=e3490]

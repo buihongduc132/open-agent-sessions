@@ -1,51 +1,51 @@
 - banner
-  - heading "OAS usage" [level=1, ref=e3351]
-  - StaticText "bhd-main4 · 3 min ago"
+  - heading "OAS usage" [level=1, ref=e3298]
+  - StaticText "bhd-main4 · just now"
 - main
   - LabelText
     - StaticText "Group by"
-  - combobox "Group by" [expanded=false, ref=e3352]: Project
+  - combobox "Group by" [expanded=false, ref=e3299]: Project
     - MenuListPopup
-      - option "Project" [selected, ref=e3355]
-      - option "Agent" [ref=e3356]
-      - option "Model" [ref=e3357]
-      - option "Host" [ref=e3358]
+      - option "Project" [selected, ref=e3302]
+      - option "Agent" [ref=e3303]
+      - option "Model" [ref=e3304]
+      - option "Host" [ref=e3305]
   - LabelText
     - StaticText "Then by"
-  - combobox "Then by" [expanded=false, ref=e3353]: None
+  - combobox "Then by" [expanded=false, ref=e3300]: None
     - MenuListPopup
-      - option "None" [selected, ref=e3359]
-      - option "Project" [ref=e3360]
-      - option "Agent" [ref=e3361]
-      - option "Model" [ref=e3362]
-      - option "Host" [ref=e3363]
+      - option "None" [selected, ref=e3306]
+      - option "Project" [ref=e3307]
+      - option "Agent" [ref=e3308]
+      - option "Model" [ref=e3309]
+      - option "Host" [ref=e3310]
   - group "Stats"
     - Legend
       - StaticText "Stats"
     - generic
-      - checkbox "Sessions" [checked=true, ref=e3364]
-      - checkbox "Messages" [checked=false, ref=e3365]
-      - checkbox "Tokens" [checked=true, ref=e3366]
-      - checkbox "Active time" [checked=false, ref=e3367]
-      - checkbox "Tool calls" [checked=false, ref=e3368]
-      - checkbox "MCP calls" [checked=false, ref=e3369]
-      - checkbox "Skill calls" [checked=false, ref=e3370]
-  - button "beet-navu28-nav-2tab-20261119" [ref=e3354]
+      - checkbox "Sessions" [checked=true, ref=e3311]
+      - checkbox "Messages" [checked=false, ref=e3312]
+      - checkbox "Tokens" [checked=true, ref=e3313]
+      - checkbox "Active time" [checked=false, ref=e3314]
+      - checkbox "Tool calls" [checked=false, ref=e3315]
+      - checkbox "MCP calls" [checked=false, ref=e3316]
+      - checkbox "Skill calls" [checked=false, ref=e3317]
+  - button "beet-navu28-nav-2tab-20261119" [ref=e3301]
   - StaticText "No cap set"
   - paragraph
     - StaticText "841 sessions"
   - table
     - rowgroup
       - row
-        - columnheader "Project" [ref=e3374]
-        - columnheader "Sessions" [ref=e3375]
-        - columnheader "Tokens" [ref=e3376]
+        - columnheader "Project" [ref=e3321]
+        - columnheader "Sessions" [ref=e3322]
+        - columnheader "Tokens" [ref=e3323]
     - row
-      - cell "beet-navu28-nav-2tab-20261119" [ref=e3371]
-      - cell "841" [ref=e3372]
-      - cell "2.1M" [ref=e3373]
+      - cell "beet-navu28-nav-2tab-20261119" [ref=e3318]
+      - cell "841" [ref=e3319]
+      - cell "2.1M" [ref=e3320]
     - rowgroup
       - row
-        - cell "Total" [ref=e3377]
-        - cell "841" [ref=e3378]
-        - cell "2.1M" [ref=e3379]
+        - cell "Total" [ref=e3324]
+        - cell "841" [ref=e3325]
+        - cell "2.1M" [ref=e3326]

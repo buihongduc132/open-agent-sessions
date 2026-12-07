@@ -1,51 +1,51 @@
 - banner
-  - heading "OAS usage" [level=1, ref=e3380]
-  - StaticText "bhd-main4 · 4 min ago"
+  - heading "OAS usage" [level=1, ref=e3327]
+  - StaticText "bhd-main4 · just now"
 - main
   - LabelText
     - StaticText "Group by"
-  - combobox "Group by" [expanded=false, ref=e3381]: Model
+  - combobox "Group by" [expanded=false, ref=e3328]: Model
     - MenuListPopup
-      - option "Project" [ref=e3384]
-      - option "Agent" [ref=e3385]
-      - option "Model" [selected, ref=e3386]
-      - option "Host" [ref=e3387]
+      - option "Project" [ref=e3331]
+      - option "Agent" [ref=e3332]
+      - option "Model" [selected, ref=e3333]
+      - option "Host" [ref=e3334]
   - LabelText
     - StaticText "Then by"
-  - combobox "Then by" [expanded=false, ref=e3382]: None
+  - combobox "Then by" [expanded=false, ref=e3329]: None
     - MenuListPopup
-      - option "None" [selected, ref=e3388]
-      - option "Project" [ref=e3389]
-      - option "Agent" [ref=e3390]
-      - option "Model" [ref=e3391]
-      - option "Host" [ref=e3392]
+      - option "None" [selected, ref=e3335]
+      - option "Project" [ref=e3336]
+      - option "Agent" [ref=e3337]
+      - option "Model" [ref=e3338]
+      - option "Host" [ref=e3339]
   - group "Stats"
     - Legend
       - StaticText "Stats"
     - generic
-      - checkbox "Sessions" [checked=true, ref=e3393]
-      - checkbox "Messages" [checked=false, ref=e3394]
-      - checkbox "Tokens" [checked=true, ref=e3395]
-      - checkbox "Active time" [checked=false, ref=e3396]
-      - checkbox "Tool calls" [checked=false, ref=e3397]
-      - checkbox "MCP calls" [checked=false, ref=e3398]
-      - checkbox "Skill calls" [checked=false, ref=e3399]
-  - button "claude-sonnet-5-5" [ref=e3383]
+      - checkbox "Sessions" [checked=true, ref=e3340]
+      - checkbox "Messages" [checked=false, ref=e3341]
+      - checkbox "Tokens" [checked=true, ref=e3342]
+      - checkbox "Active time" [checked=false, ref=e3343]
+      - checkbox "Tool calls" [checked=false, ref=e3344]
+      - checkbox "MCP calls" [checked=false, ref=e3345]
+      - checkbox "Skill calls" [checked=false, ref=e3346]
+  - button "claude-sonnet-5-5" [ref=e3330]
   - StaticText "No cap set"
   - paragraph
-    - StaticText "1768 sessions"
+    - StaticText "1770 sessions"
   - table
     - rowgroup
       - row
-        - columnheader "Model" [ref=e3403]
-        - columnheader "Sessions" [ref=e3404]
-        - columnheader "Tokens" [ref=e3405]
+        - columnheader "Model" [ref=e3350]
+        - columnheader "Sessions" [ref=e3351]
+        - columnheader "Tokens" [ref=e3352]
     - row
-      - cell "claude-sonnet-5-5" [ref=e3400]
-      - cell "1768" [ref=e3401]
-      - cell "170.1M" [ref=e3402]
+      - cell "claude-sonnet-5-5" [ref=e3347]
+      - cell "1770" [ref=e3348]
+      - cell "170.2M" [ref=e3349]
     - rowgroup
       - row
-        - cell "Total" [ref=e3406]
-        - cell "1768" [ref=e3407]
-        - cell "170.1M" [ref=e3408]
+        - cell "Total" [ref=e3353]
+        - cell "1770" [ref=e3354]
+        - cell "170.2M" [ref=e3355]

@@ -1,51 +1,51 @@
 - banner
-  - heading "OAS usage" [level=1, ref=e3322]
-  - StaticText "bhd-main4 · 3 min ago"
+  - heading "OAS usage" [level=1, ref=e3269]
+  - StaticText "bhd-main4 · just now"
 - main
   - LabelText
     - StaticText "Group by"
-  - combobox "Group by" [expanded=false, ref=e3323]: Agent
+  - combobox "Group by" [expanded=false, ref=e3270]: Agent
     - MenuListPopup
-      - option "Project" [ref=e3326]
-      - option "Agent" [selected, ref=e3327]
-      - option "Model" [ref=e3328]
-      - option "Host" [ref=e3329]
+      - option "Project" [ref=e3273]
+      - option "Agent" [selected, ref=e3274]
+      - option "Model" [ref=e3275]
+      - option "Host" [ref=e3276]
   - LabelText
     - StaticText "Then by"
-  - combobox "Then by" [expanded=false, ref=e3324]: None
+  - combobox "Then by" [expanded=false, ref=e3271]: None
     - MenuListPopup
-      - option "None" [selected, ref=e3330]
-      - option "Project" [ref=e3331]
-      - option "Agent" [ref=e3332]
-      - option "Model" [ref=e3333]
-      - option "Host" [ref=e3334]
+      - option "None" [selected, ref=e3277]
+      - option "Project" [ref=e3278]
+      - option "Agent" [ref=e3279]
+      - option "Model" [ref=e3280]
+      - option "Host" [ref=e3281]
   - group "Stats"
     - Legend
       - StaticText "Stats"
     - generic
-      - checkbox "Sessions" [checked=true, ref=e3335]
-      - checkbox "Messages" [checked=false, ref=e3336]
-      - checkbox "Tokens" [checked=true, ref=e3337]
-      - checkbox "Active time" [checked=false, ref=e3338]
-      - checkbox "Tool calls" [checked=false, ref=e3339]
-      - checkbox "MCP calls" [checked=false, ref=e3340]
-      - checkbox "Skill calls" [checked=false, ref=e3341]
-  - button "hermes" [ref=e3325]
+      - checkbox "Sessions" [checked=true, ref=e3282]
+      - checkbox "Messages" [checked=false, ref=e3283]
+      - checkbox "Tokens" [checked=true, ref=e3284]
+      - checkbox "Active time" [checked=false, ref=e3285]
+      - checkbox "Tool calls" [checked=false, ref=e3286]
+      - checkbox "MCP calls" [checked=false, ref=e3287]
+      - checkbox "Skill calls" [checked=false, ref=e3288]
+  - button "hermes" [ref=e3272]
   - StaticText "No cap set"
   - paragraph
     - StaticText "2231 sessions"
   - table
     - rowgroup
       - row
-        - columnheader "Agent" [ref=e3345]
-        - columnheader "Sessions" [ref=e3346]
-        - columnheader "Tokens" [ref=e3347]
+        - columnheader "Agent" [ref=e3292]
+        - columnheader "Sessions" [ref=e3293]
+        - columnheader "Tokens" [ref=e3294]
     - row
-      - cell "hermes" [ref=e3342]
-      - cell "2231" [ref=e3343]
-      - cell "78.5M" [ref=e3344]
+      - cell "hermes" [ref=e3289]
+      - cell "2231" [ref=e3290]
+      - cell "78.5M" [ref=e3291]
     - rowgroup
       - row
-        - cell "Total" [ref=e3348]
-        - cell "2231" [ref=e3349]
-        - cell "78.5M" [ref=e3350]
+        - cell "Total" [ref=e3295]
+        - cell "2231" [ref=e3296]
+        - cell "78.5M" [ref=e3297]
