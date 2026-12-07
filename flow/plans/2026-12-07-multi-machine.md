@@ -211,6 +211,7 @@ Execution note (spb Override 7): T1 is the SCAFFOLD (final signatures, committed
 | round | plan SHA | gotcha findings (open/closed) | tech-lead findings (open/closed) | strip [OEn] removed | (a) | (b) | @V session id + verdict |
 |---|---|---|---|---|---|---|---|
 | 1 | f9b7928 | 2 open / 0 | 1 open / 0 | 0 | FAIL | PASS | spb-loop-r1-oas-multi-machine: CONTINUE |
+| 2 | 06e79b9 | 3 open / 0 (GC-1, GC-2, TL-1 unapplied; GC-2 strings are dev-explanation copy) | 1 open / 0 | 0 | FAIL | PASS | verifier-r2-oas-multi-machine: CONTINUE |
 
 Open findings for round 2 (step 1):
 - [GC-1] T3 Step 1 uses `test/helpers/run-cli.ts`; real file is `test/run-cli.ts` (`test/helpers/` does not exist, only `fake-ssh.ts` is new there). Fix path in T3 + File Structure.
