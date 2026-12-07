@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -38,7 +38,21 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 describe("ops/deploy/oas-dash.sh --dry-run (T12, G10)", () => {
   test("script and ecosystem file exist", () => {
     expect(existsSync(SCRIPT)).toBe(true);
-    expect(existsSync(join(REPO, "ops", "deploy", "ecosystem.oas-dash.cjs"))).toBe(true);
+    expect(existsSync(join(REPO, "ops", "deploy", "ecosystem.oas-dash.config.cjs"))).toBe(true);
+  });
+
+  test("ecosystem path used by the script ends with .config.cjs (pm2 isConfigFile)", () => {
+    const m = readFileSync(SCRIPT, "utf8").match(/pm2 startOrReload (\S+)/);
+    expect(m).not.toBeNull();
+    expect(m![1]).toMatch(/\.config\.cjs$/);
+    expect(existsSync(join(REPO, m![1]))).toBe(true);
+  });
+
+  test("ecosystem runs bun as executable (interpreter none), not via pm2 container", () => {
+    const eco = require(join(REPO, "ops", "deploy", "ecosystem.oas-dash.config.cjs"));
+    const app = eco.apps[0];
+    expect(app.interpreter).toBe("none");
+    expect(app.args.startsWith("bin/oas")).toBe(true);
   });
 
   test("port 8797 taken: non-zero exit naming 8797", async () => {
