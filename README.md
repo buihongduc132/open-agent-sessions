@@ -214,6 +214,23 @@ oas --version                              # version and git commit
 - A machine that is down or slow never blocks the rest: its name is printed on stderr and the exit code stays 0.
 - After each good pull oas keeps the row metadata (no transcripts) in `~/.cache/oas/hosts/<name>.json` (mode 0600). While a machine is unreachable its cached rows are shown with `stale: true` (text output: `(stale)` suffix) and a stderr line with the cache time.
 
+### Synced index (oas sync)
+
+`oas session list|search` answer from a local index of every machine: metadata plus a short snippet (first user text and last assistant text, max 500 chars, secrets redacted). Bodies are never copied.
+
+```bash
+oas sync                       # refresh the index of every host (one line per host)
+oas sync --host main2          # one host only
+oas session list               # local rows + indexed rows, zero ssh, each remote row ends "(synced 3h ago)"
+oas session list --fresh       # live ssh pull, as in Multi-machine above
+```
+
+- Index files: `~/.cache/oas/index/<host>.json` (mode 0600), written only by `oas sync`. `--fresh` never changes them.
+- A host never synced prints `host <name>: not synced yet, run oas sync` on stderr.
+- `--roots-only`, `--sub-only`, `--children-of` need live data: use them with `--fresh`.
+- `ops/deploy/oas-host.sh <ssh-host>` writes the `hosts:` block and installs one user cron line marked `# oas-sync` (every 10 minutes, `flock -n`, log in `~/.cache/oas/sync.log`). Run it twice: still one line.
+- `oas session read|detail --host main2` when main2 is down exits 1 with `session body lives on main2, not synced (host unreachable)`: the body exists only on that machine.
+
 ## Configuration
 
 Config file resolution order (first found wins):

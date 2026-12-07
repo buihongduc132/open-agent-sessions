@@ -29,6 +29,11 @@ export type ListOptions = {
   full?: boolean;
   showAlias?: boolean;
   format?: "text" | "json";
+  /**
+   * oas-index-sync: runs ONCE on the final rows (after roots/sub/children filters, before formatting)
+   * and returns the rows to print (e.g. with `snippet` attached). Unset = rows untouched.
+   */
+  decorate?: (rows: SessionSummary[]) => Promise<SessionSummary[]>;
   list: ListService;
 } & ConfigOptions;
 
@@ -107,6 +112,14 @@ export async function runListCommand(options: ListOptions): Promise<CliResult> {
   if (hideChildren) {
     // Default mode: hide child sessions, show only roots with child count badges
     sessions = sessions.filter((s) => !s.parentSessionId);
+  }
+
+  if (options.decorate) {
+    try {
+      sessions = await options.decorate(sessions);
+    } catch (error) {
+      return errorResult(errorMessage(error));
+    }
   }
 
   const stderr = formatErrors(result.errors);

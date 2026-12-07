@@ -26,6 +26,15 @@ exit 0
   const p = join(dir, "ssh");
   writeFileSync(p, body);
   chmodSync(p, 0o755);
+  // oas-index-sync T7: oas-host.sh also installs a cron line + hosts config; keep it off the real HOME/crontab.
+  for (const [name, text] of [
+    ["crontab", '#!/usr/bin/env bash\ncase "${1:-}" in -l) exit 1 ;; *) cat > /dev/null ;; esac\n'],
+    ["bun", "#!/usr/bin/env bash\necho 1.2.3\n"],
+    ["oas", "#!/usr/bin/env bash\nexit 0\n"],
+  ] as const) {
+    writeFileSync(join(dir, name), text);
+    chmodSync(join(dir, name), 0o755);
+  }
 }
 
 function run(args: string[], version = "0.1.0 abc1234") {
@@ -33,7 +42,15 @@ function run(args: string[], version = "0.1.0 abc1234") {
     cwd: REPO,
     encoding: "utf8",
     timeout: 30000,
-    env: { ...process.env, PATH: `${join(work, "bin")}:${process.env.PATH}`, FAKE_SSH_LOG: log, FAKE_VERSION: version },
+    env: {
+      ...process.env,
+      PATH: `${join(work, "bin")}:${process.env.PATH}`,
+      FAKE_SSH_LOG: log,
+      FAKE_VERSION: version,
+      HOME: join(work, "home"),
+      OAS_PEER_SSH_MAIN4: "bhd-main4",
+      OAS_PEER_OAS_MAIN4: "/home/fake/.oas/bin/oas",
+    },
   });
 }
 
@@ -41,6 +58,7 @@ beforeEach(() => {
   work = mkdtempSync(join(tmpdir(), "oas-deploy-"));
   log = join(work, "ssh.log");
   makeShim(join(work, "bin"));
+  mkdirSync(join(work, "home"), { recursive: true });
 });
 afterEach(() => rmSync(work, { recursive: true, force: true }));
 

@@ -48,7 +48,10 @@ import type { SessionSummary, SessionDetail, TimeRangeOptions, SessionReadOption
 
 // Config imports
 import { loadConfigFromFile, type Config } from "../src/config";
-import { multiHostActive, notOnLocalHint, runMultiHost, runRemoteSession, versionString } from "../src/cli/multi-host";
+import { attachSnippets, defaultSnippetCachePath } from "../src/core/snippet";
+import { parseLastDuration, parseTimestamp } from "../src/cli/utils/time-parser";
+import type { ReplicaQuery } from "../src/core/index-sync";
+import { multiHostActive, notOnLocalHint, runMultiHost, runRemoteSession, runSync, versionString } from "../src/cli/multi-host";
 
 // Adapter imports
 import {
@@ -350,7 +353,7 @@ interface ParsedArgs {
 }
 
 /** Flags that never take a value (so they cannot swallow a following positional). */
-const BOOLEAN_FLAGS = new Set(["local-only"]);
+const BOOLEAN_FLAGS = new Set(["local-only", "with-snippet", "fresh"]);
 
 /**
  * Multi-host flags (oas-multi-machine): split `--host <v>` / `--local-only` out of raw args.
@@ -604,6 +607,8 @@ async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
     const result = await runMultiHost(["session", "search"], rest, config, {
       host: hostOpt === undefined ? undefined : String(hostOpt),
       format: parsed.options["format"] as "text" | "json" | undefined,
+      fresh: parsed.options["fresh"] === true,
+      filter: buildReplicaFilter(parsed),
     });
     writeAll(1, result.stdout);
     writeAll(2, result.stderr);
@@ -624,9 +629,55 @@ async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
   process.exit(result.exitCode);
 }
 
+/** Build the replica filter from parsed options; exits 1 on a bad time value. */
+function buildReplicaFilter(parsed: ParsedArgs): ReplicaQuery {
+  const str = (k: string): string | undefined => {
+    const v = parsed.options[k];
+    return typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined;
+  };
+  const filter: ReplicaQuery = { q: str("q"), text: str("text"), agent: str("agent"), alias: str("alias") };
+  const now = Date.now();
+  const fail = (error: string): never => {
+    console.error(error);
+    process.exit(1);
+  };
+  const last = str("last");
+  if (last !== undefined) {
+    const r = parseLastDuration(last, now);
+    if (!r.ok) fail(r.error);
+    else filter.sinceMs = r.value;
+  }
+  const since = str("since");
+  if (since !== undefined) {
+    const r = parseTimestamp(since);
+    if (!r.ok) fail(r.error);
+    else filter.sinceMs = r.value;
+  }
+  const until = str("until");
+  if (until !== undefined) {
+    const r = parseTimestamp(until);
+    if (!r.ok) fail(r.error);
+    else filter.untilMs = r.value;
+  }
+  return filter;
+}
+
 async function handleListNewCommand(parsed: ParsedArgs): Promise<void> {
   const config = loadConfig();
   const list = createListServiceFromConfig(config);
+  const decorate = parsed.options["with-snippet"] === true
+    ? (rows: SessionSummary[]) => {
+        const getDetail = createDetailService(config);
+        return attachSnippets(
+          rows,
+          async (row) => {
+            const detail = await getDetail({ agent: row.agent, alias: row.alias, id: row.id } as never);
+            return detail?.messages ?? [];
+          },
+          defaultSnippetCachePath(),
+        );
+      }
+    : undefined;
 
   const result = await runListCommand({
     agent: parsed.options["agent"] as string | undefined,
@@ -642,6 +693,7 @@ async function handleListNewCommand(parsed: ParsedArgs): Promise<void> {
     format: parsed.options["format"] as "text" | "json" | undefined,
     config,
     list,
+    decorate,
   });
 
   writeAll(1, result.stdout);
@@ -801,6 +853,9 @@ function showHelp() {
   console.log("    session export <ref>  Export session (csf/markdown/text)");
   console.log("    session clone         Clone session between agents");
   console.log("    session search        Search sessions by content");
+  console.log("    oas sync [--host NAME]  Refresh the local index of other machines (metadata + short snippet)");
+  console.log("    --fresh               list/search: live ssh pull instead of the synced index");
+  console.log("    --with-snippet        list: add a short redacted snippet per row (used by sync)");
   console.log("    session similar <id>  Find similar sessions");
   console.log("");
   console.log("  Usage stats:");
@@ -1077,6 +1132,8 @@ async function handleSessionListSubcommand(args: string[]): Promise<void> {
         host: hostName,
         format: parsed.options["format"] as "text" | "json" | undefined,
         limit,
+        fresh: parsed.options["fresh"] === true,
+        filter: buildReplicaFilter(parsed),
       });
       writeAll(1, result.stdout);
       writeAll(2, result.stderr);
@@ -1172,6 +1229,19 @@ async function main() {
     if (parsed.options["help"] || parsed.options["h"] || parsed.command !== "serve") { showHelp(); return; }
     await runDashServe(parsed.options, import.meta.path);
     return;
+  }
+
+  // oas-index-sync T5: `oas sync [--host NAME]` refreshes the local replica of every host's small index.
+  if (command === "sync") {
+    const { host } = splitHostFlags(restArgs);
+    if (host === true) {
+      console.error("Error: --host requires a value");
+      process.exit(1);
+    }
+    const result = await runSync(loadConfig(), { host });
+    writeAll(1, result.stdout);
+    writeAll(2, result.stderr);
+    process.exit(result.exitCode);
   }
 
   if (command === "onboard") {

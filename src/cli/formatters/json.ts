@@ -92,6 +92,8 @@ export function formatSessionsJson(sessions: SessionSummary[]): string {
     // Multi-host keys appear only when set (single-host output stays byte-identical).
     ...(session.host !== undefined ? { host: session.host } : {}),
     ...(session.stale ? { stale: true } : {}),
+    ...(session.snippet !== undefined ? { snippet: session.snippet } : {}),
+    ...(session.synced_at !== undefined ? { synced_at: session.synced_at } : {}),
   }));
   return JSON.stringify(output, null, 2) + "\n";
 }
