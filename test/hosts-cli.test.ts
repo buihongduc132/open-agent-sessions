@@ -41,7 +41,7 @@ async function expectMultiHostLive(): Promise<void> {
   const c = setupMultiHost({ local: [{ id: "ctl-1", ts: T_LOCAL1 }] });
   try {
     c.setRemote([hostRow("ctl-r", T_REMOTE_NEW)]);
-    const r = await runCLI(["session", "list", "--format", "json", "--limit", "0"], 20000, { cwd: c.work, env: c.env });
+    const r = await runCLI(["session", "list", "--fresh", "--format", "json", "--limit", "0"], 20000, { cwd: c.work, env: c.env });
     expect(JSON.parse(r.stdout).map((x: { host?: string }) => x.host).sort()).toEqual(["main2", "main4"]);
   } finally {
     rmSync(c.work, { recursive: true, force: true });
@@ -101,7 +101,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("list merges local + main2, each tagged with host [D2]", async () => {
     const f = make();
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "0"]);
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"]);
     expect(r.exitCode).toBe(0);
     const rows = JSON.parse(r.stdout) as Array<{ id: string; host: string }>;
     expect(Array.isArray(rows)).toBe(true);
@@ -115,7 +115,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("--host main2 => only main2 rows; --host local => only local, no ssh; --local-only => only local [D3]", async () => {
     const f = make();
-    const m2 = JSON.parse((await oas(f, ["session", "list", "--host", "main2", "--format", "json", "--limit", "0"])).stdout);
+    const m2 = JSON.parse((await oas(f, ["session", "list", "--fresh", "--host", "main2", "--format", "json", "--limit", "0"])).stdout);
     expect(m2.map((x: { host: string }) => x.host)).toEqual(["main2", "main2"]);
     expect(sshCalls(f).length).toBe(1);
     rmSync(f.sshLog, { force: true });
@@ -170,7 +170,7 @@ describe("oas session list multi-host (bin level)", () => {
       hostRow("r3", "2026-03-05T00:00:00.000Z"),
       hostRow("r4", "2026-03-04T00:00:00.000Z"),
     ]);
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "5"]);
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "5"]);
     expect(r.exitCode).toBe(0);
     const ids = JSON.parse(r.stdout).map((x: { id: string }) => x.id);
     expect(ids).toEqual(["l1", "r1", "l2", "r2", "l3"]);
@@ -183,17 +183,17 @@ describe("oas session list multi-host (bin level)", () => {
     const f = make();
     const title = 'line1\nsay "hi" 😀 it\'s';
     f.setRemote([hostRow("rem-u", T_REMOTE_NEW, { title })]);
-    const j = await oas(f, ["session", "list", "--format", "json", "--limit", "0"]);
+    const j = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"]);
     const row = JSON.parse(j.stdout).find((x: { id: string }) => x.id === "rem-u");
     expect(row.title).toBe(title);
-    const t = await oas(f, ["session", "list", "--limit", "0"]);
+    const t = await oas(f, ["session", "list", "--fresh", "--limit", "0"]);
     expect(t.exitCode).toBe(0);
     expect(t.stdout).toContain('say "hi" 😀');
   });
 
   test("text mode shows `[main2]` host tag on remote rows [Review Focus 4]", async () => {
     const f = make();
-    const t = await oas(f, ["session", "list", "--limit", "0"]);
+    const t = await oas(f, ["session", "list", "--fresh", "--limit", "0"]);
     const line = t.stdout.split("\n").find((l) => l.includes("rem-1"));
     expect(line?.startsWith("[main2] ")).toBe(true);
     expect(t.stdout).not.toContain("(stale)");
@@ -201,8 +201,8 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("text-stale-suffix: down host with prior cache => `(stale)` suffix, no ANSI [Review Focus 4][D6]", async () => {
     const f = make();
-    await oas(f, ["session", "list", "--format", "json", "--limit", "0"]);
-    const t = await oas(f, ["session", "list", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
+    await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"]);
+    const t = await oas(f, ["session", "list", "--fresh", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
     expect(t.exitCode).toBe(0);
     const line = t.stdout.split("\n").find((l) => l.includes("rem-1"));
     expect(line?.endsWith(" (stale)")).toBe(true);
@@ -211,8 +211,8 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("down + prior cache: rows stale:true, stderr `host main2: unreachable, showing cache from <ts>`, exit 0 [D6][C6]", async () => {
     const f = make();
-    await oas(f, ["session", "list", "--format", "json", "--limit", "0"]);
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
+    await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"]);
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
     expect(r.exitCode).toBe(0);
     const rows = JSON.parse(r.stdout) as Array<{ id: string; host: string; stale?: boolean }>;
     expect(rows.filter((x) => x.host === "main2").every((x) => x.stale === true)).toBe(true);
@@ -222,7 +222,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("down, no cache: stderr names host, exit 0, local rows present, JSON parses [D5][C5]", async () => {
     const f = make();
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE_bhd_main2: "down" });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toContain("host main2: unreachable");
     const rows = JSON.parse(r.stdout) as Array<{ host: string }>;
@@ -233,7 +233,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("garbage remote output: stderr line exactly `host main2: remote oas returned non-JSON output`, local intact, exit 0 [C4]", async () => {
     const f = make();
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE: "garbage" });
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE: "garbage" });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toMatch(/^host main2: remote oas returned non-JSON output$/m);
     expect(JSON.parse(r.stdout).length).toBe(2);
@@ -241,7 +241,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("remote exit non-zero with valid JSON: rows kept, warning on stderr, exit 0 [Review Focus 5]", async () => {
     const f = make();
-    const r = await oas(f, ["session", "list", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE: "exit1" });
+    const r = await oas(f, ["session", "list", "--fresh", "--format", "json", "--limit", "0"], { FAKE_SSH_MODE: "exit1" });
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).length).toBe(4);
     expect(r.stderr).toContain("main2");
@@ -249,7 +249,7 @@ describe("oas session list multi-host (bin level)", () => {
 
   test("deprecated `list` shim also fans out", async () => {
     const f = make();
-    const r = await oas(f, ["list", "--format", "json", "--limit", "0"]);
+    const r = await oas(f, ["list", "--fresh", "--format", "json", "--limit", "0"]);
     expect(r.exitCode).toBe(0);
     expect(JSON.parse(r.stdout).some((x: { host?: string }) => x.host === "main2")).toBe(true);
   });
@@ -258,7 +258,7 @@ describe("oas session list multi-host (bin level)", () => {
 describe("oas session search multi-host", () => {
   test("search merges hosts the same way, remote argv carries search + --local-only", async () => {
     const f = make({ local: [{ id: "loc-1", ts: T_LOCAL1, title: "hello local" }] });
-    const r = await oas(f, ["session", "search", "--text", "hello", "--format", "json"]);
+    const r = await oas(f, ["session", "search", "--fresh", "--text", "hello", "--format", "json"]);
     expect(r.exitCode).toBe(0);
     const rows = JSON.parse(r.stdout) as Array<{ id: string; host: string }>;
     expect(rows.map((x) => `${x.host}:${x.id}`).sort()).toEqual(["main2:rem-1", "main2:rem-2", "main4:loc-1"]);
@@ -279,7 +279,7 @@ describe("oas session search multi-host", () => {
 
   test("search with down host: stderr names host, exit 0 [C5]", async () => {
     const f = make({ local: [{ id: "loc-1", ts: T_LOCAL1, title: "hello local" }] });
-    const r = await oas(f, ["session", "search", "--text", "hello", "--format", "json"], { FAKE_SSH_MODE: "down" });
+    const r = await oas(f, ["session", "search", "--fresh", "--text", "hello", "--format", "json"], { FAKE_SSH_MODE: "down" });
     expect(r.exitCode).toBe(0);
     expect(r.stderr).toContain("host main2: unreachable");
     expect(JSON.parse(r.stdout).length).toBe(1);

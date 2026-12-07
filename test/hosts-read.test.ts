@@ -129,6 +129,44 @@ describe("oas session read --host (bin level)", () => {
   });
 });
 
+describe("body not synced message (oas-index-sync T6) [U2] [C7]", () => {
+  const MSG = "session body lives on main2, not synced (host unreachable)";
+
+  test("ssh unreachable (255) on read and detail: exit 1, stderr names host + reason, stdout empty", async () => {
+    const f = make();
+    for (const sub of ["read", "detail"]) {
+      const r = await oas(f, ["session", sub, "rem-1", "--host", "main2"], { FAKE_SSH_MODE: "down" });
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain(MSG);
+      expect(r.stdout).toBe("");
+    }
+  });
+
+  test("timeout (124) gives the same text", async () => {
+    const f = make({
+      local: [{ id: "loc-1", ts: "2026-03-03T00:00:00.000Z" }],
+      hostsYaml: "hosts:\n  - name: main2\n    ssh: bhd-main2\n    oas: /home/fake/.oas/bin/oas\n    timeout_s: 1\n",
+    });
+    const r = await oas(f, ["session", "read", "rem-1", "--host", "main2"], { FAKE_SSH_MODE: "hang" });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain(MSG);
+  }, 20000);
+
+  test("remote real error output passes through unchanged (no body-not-synced text)", async () => {
+    const f = make();
+    const down = await oas(f, ["session", "read", "rem-1", "--host", "main2"], { FAKE_SSH_MODE: "down" });
+    expect(down.stderr).toContain(MSG); // control: the new branch is live
+    const r = await oas(f, ["session", "read", "rem-1", "--host", "main2"], { FAKE_SSH_MODE: "exit1" });
+    expect(r.exitCode).toBe(1);
+    expect(r.stderr).toContain("remote failure");
+    expect(r.stderr).not.toContain("session body lives on");
+    const nf = await oas(f, ["session", "read", "rem-1", "--host", "main2"], { FAKE_SSH_MODE: "exit127" });
+    expect(nf.exitCode).toBe(127);
+    expect(nf.stderr).toContain("command not found");
+    expect(nf.stderr).not.toContain("session body lives on");
+  });
+});
+
 describe("runRemoteSession (unit)", () => {
   const cfg: Config = {
     agents: [],
