@@ -48,6 +48,13 @@ describe("ops/deploy/oas-dash.sh --dry-run (T12, G10)", () => {
     expect(existsSync(join(REPO, m![1]))).toBe(true);
   });
 
+  test("ecosystem runs bun as executable (interpreter none), not via pm2 container", () => {
+    const eco = require(join(REPO, "ops", "deploy", "ecosystem.oas-dash.config.cjs"));
+    const app = eco.apps[0];
+    expect(app.interpreter).toBe("none");
+    expect(app.args.startsWith("bin/oas")).toBe(true);
+  });
+
   test("port 8797 taken: non-zero exit naming 8797", async () => {
     fakeSs(["8797"]);
     const r = await dry();
