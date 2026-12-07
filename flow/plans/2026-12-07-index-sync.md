@@ -221,5 +221,6 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 | 1 | 5b4cca2 | 5 open / 0 | 1 open / 0 | 0 | FAIL | n/a | verifier-inline (no session id) CONTINUE |
 | 2 | e1c9c63 | R1-F1..F4,F6 closed; 0 new | R1-F5 closed; 2 new open (R2-F1 cron PATH has no bun, R2-F2 flock lock dir + exit code) | 0 | FAIL | n/a | verifier-inline (no session id) CONTINUE |
 | 3 | 8f44e51 | R2-F1, R2-F2 closed; 2 new open (R3-F1 sync prints `synced N rows` though pullHost swallows writeCache failure, so replica may not exist; R3-F2 unreachable with NO prior replica has no line/test, C6 covers only old-kept) | 0 new block/should; 1 nit open (R3-F3 snippet cap order unspecified, must be newest-first) | 0 | FAIL (R3-F1, R3-F2) | n/a | verifier-subagent (no session id) CONTINUE |
+| 4 | 49d5d85 | R3-F1..F3 closed; 1 new open (R4-F1 neither box has `hosts:` config: main2 `~/.config/oas/config.yaml` has no `hosts:`, main4 has no global config, so `oas sync` prints `no hosts configured` and D2/D14/S5 cannot pass; no task provisions it) | 0 new block/should; 1 nit (R4-F2 sync failure line says `unreachable` for non-255 errors e.g. remote exit 127/timeout; pin text) | 0 | FAIL (R4-F1) | n/a | verifier-subagent (no session id) CONTINUE |
 
 Round 1 findings R1-F1..R1-F6 closed in body (see Self-review "Round-1 closure").
