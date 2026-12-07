@@ -1,0 +1,82 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e54]
+  - StaticText "bhd-main4 · 3 min ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e55]: Agent
+    - MenuListPopup
+      - option "Project" [ref=e64]
+      - option "Agent" [selected, ref=e65]
+      - option "Model" [ref=e66]
+      - option "Host" [ref=e67]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e56]: None
+    - MenuListPopup
+      - option "None" [selected, ref=e68]
+      - option "Project" [ref=e69]
+      - option "Agent" [ref=e70]
+      - option "Model" [ref=e71]
+      - option "Host" [ref=e72]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e73]
+      - checkbox "Messages" [checked=false, ref=e74]
+      - checkbox "Tokens" [checked=true, ref=e75]
+      - checkbox "Active time" [checked=false, ref=e76]
+      - checkbox "Tool calls" [checked=false, ref=e77]
+      - checkbox "MCP calls" [checked=false, ref=e78]
+      - checkbox "Skill calls" [checked=false, ref=e79]
+  - generic "Filters"
+    - button "claude" [ref=e57]
+    - button "hermes" [ref=e58]
+    - button "codex" [ref=e59]
+    - button "zcode" [ref=e60]
+    - button "grok" [ref=e61]
+    - button "opencode" [ref=e62]
+    - button "pi" [ref=e63]
+  - StaticText "No cap set"
+  - paragraph
+    - StaticText "6715 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Agent" [ref=e101]
+        - columnheader "Sessions" [ref=e102]
+        - columnheader "Tokens" [ref=e103]
+    - row
+      - cell "claude" [ref=e80]
+      - cell "3587" [ref=e81]
+      - cell "221.3M~" [ref=e82]
+    - row
+      - cell "hermes" [ref=e83]
+      - cell "2231" [ref=e84]
+      - cell "78.5M" [ref=e85]
+    - row
+      - cell "codex" [ref=e86]
+      - cell "562" [ref=e87]
+      - cell "2.7B" [ref=e88]
+    - row
+      - cell "zcode" [ref=e89]
+      - cell "303" [ref=e90]
+      - cell "n/a" [ref=e91]
+    - row
+      - cell "grok" [ref=e92]
+      - cell "19" [ref=e93]
+      - cell "n/a" [ref=e94]
+    - row
+      - cell "opencode" [ref=e95]
+      - cell "12" [ref=e96]
+      - cell "0" [ref=e97]
+    - row
+      - cell "pi" [ref=e98]
+      - cell "1" [ref=e99]
+      - cell "0" [ref=e100]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e104]
+        - cell "6715" [ref=e105]
+        - cell "3B~" [ref=e106]

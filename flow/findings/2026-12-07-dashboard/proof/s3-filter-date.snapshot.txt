@@ -1,0 +1,21 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3438]
+- main
+  - alert
+    - StaticText "Could not load stats: unknown axis: \"day\""
+    - button "Try again" [ref=e3441]
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3439]
+    - MenuListPopup
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3440]
+    - MenuListPopup
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+  - paragraph
+  - table
+    - rowgroup
+    - rowgroup

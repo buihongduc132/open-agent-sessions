@@ -1,0 +1,82 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3442]
+  - StaticText "bhd-main4 · 4 min ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3443]: Agent
+    - MenuListPopup
+      - option "Project" [ref=e3452]
+      - option "Agent" [selected, ref=e3453]
+      - option "Model" [ref=e3454]
+      - option "Host" [ref=e3455]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3444]: None
+    - MenuListPopup
+      - option "None" [selected, ref=e3456]
+      - option "Project" [ref=e3457]
+      - option "Agent" [ref=e3458]
+      - option "Model" [ref=e3459]
+      - option "Host" [ref=e3460]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e3461]
+      - checkbox "Messages" [checked=false, ref=e3462]
+      - checkbox "Tokens" [checked=true, ref=e3463]
+      - checkbox "Active time" [checked=false, ref=e3464]
+      - checkbox "Tool calls" [checked=false, ref=e3465]
+      - checkbox "MCP calls" [checked=false, ref=e3466]
+      - checkbox "Skill calls" [checked=false, ref=e3467]
+  - generic "Filters"
+    - button "claude" [ref=e3445]
+    - button "hermes" [ref=e3446]
+    - button "codex" [ref=e3447]
+    - button "zcode" [ref=e3448]
+    - button "grok" [ref=e3449]
+    - button "opencode" [ref=e3450]
+    - button "pi" [ref=e3451]
+  - StaticText "No cap set"
+  - paragraph
+    - StaticText "6715 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Agent" [ref=e3489]
+        - columnheader "Sessions" [ref=e3490]
+        - columnheader "Tokens" [ref=e3491]
+    - row
+      - cell "claude" [ref=e3468]
+      - cell "3587" [ref=e3469]
+      - cell "221.3M~" [ref=e3470]
+    - row
+      - cell "hermes" [ref=e3471]
+      - cell "2231" [ref=e3472]
+      - cell "78.5M" [ref=e3473]
+    - row
+      - cell "codex" [ref=e3474]
+      - cell "562" [ref=e3475]
+      - cell "2.7B" [ref=e3476]
+    - row
+      - cell "zcode" [ref=e3477]
+      - cell "303" [ref=e3478]
+      - cell "n/a" [ref=e3479]
+    - row
+      - cell "grok" [ref=e3480]
+      - cell "19" [ref=e3481]
+      - cell "n/a" [ref=e3482]
+    - row
+      - cell "opencode" [ref=e3483]
+      - cell "12" [ref=e3484]
+      - cell "0" [ref=e3485]
+    - row
+      - cell "pi" [ref=e3486]
+      - cell "1" [ref=e3487]
+      - cell "0" [ref=e3488]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e3492]
+        - cell "6715" [ref=e3493]
+        - cell "3B~" [ref=e3494]

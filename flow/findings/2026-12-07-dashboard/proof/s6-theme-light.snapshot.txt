@@ -1,0 +1,224 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3548]
+  - generic "Machines"
+    - StaticText "bhd-main4 · 1 min ago"
+    - StaticText "ghost-host · offline · cached 2 d ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3549]: Agent
+    - MenuListPopup
+      - option "Project" [ref=e3558]
+      - option "Agent" [selected, ref=e3559]
+      - option "Model" [ref=e3560]
+      - option "Host" [ref=e3561]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3550]: Model
+    - MenuListPopup
+      - option "None" [ref=e3562]
+      - option "Project" [ref=e3563]
+      - option "Agent" [ref=e3564]
+      - option "Model" [selected, ref=e3565]
+      - option "Host" [ref=e3566]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e3567]
+      - checkbox "Messages" [checked=false, ref=e3568]
+      - checkbox "Tokens" [checked=true, ref=e3569]
+      - checkbox "Active time" [checked=true, ref=e3570]
+      - checkbox "Tool calls" [checked=false, ref=e3571]
+      - checkbox "MCP calls" [checked=false, ref=e3572]
+      - checkbox "Skill calls" [checked=false, ref=e3573]
+  - generic "Filters"
+    - button "hermes" [ref=e3551]
+    - button "claude" [ref=e3552]
+    - button "codex" [ref=e3553]
+    - button "zcode" [ref=e3554]
+    - button "grok" [ref=e3555]
+    - button "opencode" [ref=e3556]
+    - button "pi" [ref=e3557]
+  - generic
+    - StaticText "2.1M / 5B tokens this day"
+    - StaticText "192 / 2000 sessions this week"
+  - paragraph
+    - StaticText "6717 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Agent" [ref=e3709]
+        - columnheader "Model" [ref=e3710]
+        - columnheader "Sessions" [ref=e3711]
+        - columnheader "Tokens" [ref=e3712]
+        - columnheader "Active time" [ref=e3713]
+    - row
+      - cell "hermes" [ref=e3574]
+      - cell "glm-5.3" [ref=e3575]
+      - cell "2136" [ref=e3576]
+      - cell "78.5M" [ref=e3577]
+      - cell "127 h 15 min~" [ref=e3578]
+    - row
+      - cell "claude" [ref=e3579]
+      - cell "claude-sonnet-5-5" [ref=e3580]
+      - cell "1768" [ref=e3581]
+      - cell "170.1M" [ref=e3582]
+      - cell "4687 h 7 min" [ref=e3583]
+    - row
+      - cell "claude" [ref=e3584]
+      - cell "n/a" [ref=e3585]
+      - cell "1029" [ref=e3586]
+      - cell "0~" [ref=e3587]
+      - cell "1 h 14 min~" [ref=e3588]
+    - row
+      - cell "codex" [ref=e3589]
+      - cell "gpt-6.2-sol" [ref=e3590]
+      - cell "547" [ref=e3591]
+      - cell "2.6B" [ref=e3592]
+      - cell "n/a" [ref=e3593]
+    - row
+      - cell "claude" [ref=e3594]
+      - cell "claude-opus-5-5" [ref=e3595]
+      - cell "418" [ref=e3596]
+      - cell "47M" [ref=e3597]
+      - cell "1255 h 14 min" [ref=e3598]
+    - row
+      - cell "claude" [ref=e3599]
+      - cell "claude-haiku-5-5" [ref=e3600]
+      - cell "346" [ref=e3601]
+      - cell "2.8M" [ref=e3602]
+      - cell "4 h 29 min" [ref=e3603]
+    - row
+      - cell "zcode" [ref=e3604]
+      - cell "GLM-5.3-Flash" [ref=e3605]
+      - cell "264" [ref=e3606]
+      - cell "n/a" [ref=e3607]
+      - cell "109 h 14 min" [ref=e3608]
+    - row
+      - cell "hermes" [ref=e3609]
+      - cell "role-smart" [ref=e3610]
+      - cell "95" [ref=e3611]
+      - cell "0" [ref=e3612]
+      - cell "n/a" [ref=e3613]
+    - row
+      - cell "zcode" [ref=e3614]
+      - cell "GLM-5.3" [ref=e3615]
+      - cell "26" [ref=e3616]
+      - cell "n/a" [ref=e3617]
+      - cell "30 h 47 min" [ref=e3618]
+    - row
+      - cell "grok" [ref=e3619]
+      - cell "grok-4.6" [ref=e3620]
+      - cell "19" [ref=e3621]
+      - cell "n/a" [ref=e3622]
+      - cell "n/a" [ref=e3623]
+    - row
+      - cell "claude" [ref=e3624]
+      - cell "claude-opus-4-6" [ref=e3625]
+      - cell "13" [ref=e3626]
+      - cell "99.6k" [ref=e3627]
+      - cell "2 h 18 min" [ref=e3628]
+    - row
+      - cell "zcode" [ref=e3629]
+      - cell "n/a" [ref=e3630]
+      - cell "13" [ref=e3631]
+      - cell "n/a" [ref=e3632]
+      - cell "2 h 13 min~" [ref=e3633]
+    - row
+      - cell "opencode" [ref=e3634]
+      - cell "big-pickle" [ref=e3635]
+      - cell "12" [ref=e3636]
+      - cell "0" [ref=e3637]
+      - cell "0 s" [ref=e3638]
+    - row
+      - cell "claude" [ref=e3639]
+      - cell "claude-fable-5-2" [ref=e3640]
+      - cell "7" [ref=e3641]
+      - cell "105.4k" [ref=e3642]
+      - cell "28 s" [ref=e3643]
+    - row
+      - cell "codex" [ref=e3644]
+      - cell "gpt-6-sol" [ref=e3645]
+      - cell "6" [ref=e3646]
+      - cell "26.9M" [ref=e3647]
+      - cell "n/a" [ref=e3648]
+    - row
+      - cell "codex" [ref=e3649]
+      - cell "gpt-5.5" [ref=e3650]
+      - cell "4" [ref=e3651]
+      - cell "0" [ref=e3652]
+      - cell "n/a" [ref=e3653]
+    - row
+      - cell "codex" [ref=e3654]
+      - cell "gpt-5.2-codex" [ref=e3655]
+      - cell "3" [ref=e3656]
+      - cell "0" [ref=e3657]
+      - cell "n/a" [ref=e3658]
+    - row
+      - cell "claude" [ref=e3659]
+      - cell "glm-5.2" [ref=e3660]
+      - cell "2" [ref=e3661]
+      - cell "67.5k" [ref=e3662]
+      - cell "15 s" [ref=e3663]
+    - row
+      - cell "claude" [ref=e3664]
+      - cell "claude-opus" [ref=e3665]
+      - cell "1" [ref=e3666]
+      - cell "12.3k" [ref=e3667]
+      - cell "10 min" [ref=e3668]
+    - row
+      - cell "claude" [ref=e3669]
+      - cell "claude-opus-4-5-20251101" [ref=e3670]
+      - cell "1" [ref=e3671]
+      - cell "5888" [ref=e3672]
+      - cell "2 min" [ref=e3673]
+    - row
+      - cell "claude" [ref=e3674]
+      - cell "glm-5.3" [ref=e3675]
+      - cell "1" [ref=e3676]
+      - cell "21.5k" [ref=e3677]
+      - cell "6 s" [ref=e3678]
+    - row
+      - cell "claude" [ref=e3679]
+      - cell "glm-5.3-flash" [ref=e3680]
+      - cell "1" [ref=e3681]
+      - cell "56.5k" [ref=e3682]
+      - cell "2 min" [ref=e3683]
+    - row
+      - cell "claude" [ref=e3684]
+      - cell "qwen3.8-max" [ref=e3685]
+      - cell "1" [ref=e3686]
+      - cell "1M" [ref=e3687]
+      - cell "2 h 35 min" [ref=e3688]
+    - row
+      - cell "codex" [ref=e3689]
+      - cell "gpt-5.3-codex" [ref=e3690]
+      - cell "1" [ref=e3691]
+      - cell "0" [ref=e3692]
+      - cell "n/a" [ref=e3693]
+    - row
+      - cell "codex" [ref=e3694]
+      - cell "gpt-5.4" [ref=e3695]
+      - cell "1" [ref=e3696]
+      - cell "0" [ref=e3697]
+      - cell "n/a" [ref=e3698]
+    - row
+      - cell "codex" [ref=e3699]
+      - cell "gpt-x" [ref=e3700]
+      - cell "1" [ref=e3701]
+      - cell "999" [ref=e3702]
+      - cell "2 min" [ref=e3703]
+    - row
+      - cell "pi" [ref=e3704]
+      - cell "claude-opus-4-6" [ref=e3705]
+      - cell "1" [ref=e3706]
+      - cell "0" [ref=e3707]
+      - cell "0 s" [ref=e3708]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e3714]
+        - cell
+        - cell "6717" [ref=e3715]
+        - cell "3B~" [ref=e3716]
+        - cell "6222 h 42 min~" [ref=e3717]

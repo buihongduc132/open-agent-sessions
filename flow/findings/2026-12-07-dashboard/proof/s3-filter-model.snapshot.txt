@@ -1,0 +1,51 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3380]
+  - StaticText "bhd-main4 · 4 min ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3381]: Model
+    - MenuListPopup
+      - option "Project" [ref=e3384]
+      - option "Agent" [ref=e3385]
+      - option "Model" [selected, ref=e3386]
+      - option "Host" [ref=e3387]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3382]: None
+    - MenuListPopup
+      - option "None" [selected, ref=e3388]
+      - option "Project" [ref=e3389]
+      - option "Agent" [ref=e3390]
+      - option "Model" [ref=e3391]
+      - option "Host" [ref=e3392]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e3393]
+      - checkbox "Messages" [checked=false, ref=e3394]
+      - checkbox "Tokens" [checked=true, ref=e3395]
+      - checkbox "Active time" [checked=false, ref=e3396]
+      - checkbox "Tool calls" [checked=false, ref=e3397]
+      - checkbox "MCP calls" [checked=false, ref=e3398]
+      - checkbox "Skill calls" [checked=false, ref=e3399]
+  - button "claude-sonnet-5-5" [ref=e3383]
+  - StaticText "No cap set"
+  - paragraph
+    - StaticText "1768 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Model" [ref=e3403]
+        - columnheader "Sessions" [ref=e3404]
+        - columnheader "Tokens" [ref=e3405]
+    - row
+      - cell "claude-sonnet-5-5" [ref=e3400]
+      - cell "1768" [ref=e3401]
+      - cell "170.1M" [ref=e3402]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e3406]
+        - cell "1768" [ref=e3407]
+        - cell "170.1M" [ref=e3408]

@@ -1,0 +1,13 @@
+S1 count="6715 sessions" first="claude\t3587\t221.3M~"  SIM=false
+S2 headers="Model|Agent|Sessions|Tokens|Tool calls" rows=25 url="?groupBy=model%2Cagent&metric=sessions%2Ctokens%2Ctools"
+S2b headers="Project|Host|Sessions|Tokens" rows=607
+S3 agent before=["6715 sessions"] after=["2231 sessions"] chip="hermes" rows=1 url="?groupBy=agent&metric=sessions%2Ctokens&where=agent%3Dhermes"
+S3 project before=["6715 sessions"] after=["841 sessions"] chip="beet-navu28-nav-2tab-20261119" rows=1 url="?groupBy=project&metric=sessions%2Ctokens&where=project%3Dbeet-navu28-nav-2tab-20261119"
+S3 model before=["6715 sessions"] after=["1768 sessions"] chip="claude-sonnet-5-5" rows=1 url="?groupBy=model&metric=sessions%2Ctokens&where=model%3Dclaude-sonnet-5-5"
+S3 host before=["6717 sessions"] after=["2 sessions"] rows=1 first="ghost-host\t2\t13.3k" 
+S3 date controls=0 text-has-date=false  count=""
+S4 nocap tile="No cap set"
+S4 capped tiles="2.1M / 5B tokens this day / 192 / 2000 sessions this week"
+S5 chips="chip live:bhd-main4 · 1 min ago ; chip stale:ghost-host · offline · cached 2 d ago"
+S6 light bg="rgb(255, 255, 255)" fg="rgb(27, 28, 31)"
+S6 dark bg="rgb(1, 1, 2)" fg="rgb(247, 248, 248)"

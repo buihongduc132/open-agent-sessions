@@ -1,0 +1,51 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3351]
+  - StaticText "bhd-main4 · 3 min ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3352]: Project
+    - MenuListPopup
+      - option "Project" [selected, ref=e3355]
+      - option "Agent" [ref=e3356]
+      - option "Model" [ref=e3357]
+      - option "Host" [ref=e3358]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3353]: None
+    - MenuListPopup
+      - option "None" [selected, ref=e3359]
+      - option "Project" [ref=e3360]
+      - option "Agent" [ref=e3361]
+      - option "Model" [ref=e3362]
+      - option "Host" [ref=e3363]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e3364]
+      - checkbox "Messages" [checked=false, ref=e3365]
+      - checkbox "Tokens" [checked=true, ref=e3366]
+      - checkbox "Active time" [checked=false, ref=e3367]
+      - checkbox "Tool calls" [checked=false, ref=e3368]
+      - checkbox "MCP calls" [checked=false, ref=e3369]
+      - checkbox "Skill calls" [checked=false, ref=e3370]
+  - button "beet-navu28-nav-2tab-20261119" [ref=e3354]
+  - StaticText "No cap set"
+  - paragraph
+    - StaticText "841 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Project" [ref=e3374]
+        - columnheader "Sessions" [ref=e3375]
+        - columnheader "Tokens" [ref=e3376]
+    - row
+      - cell "beet-navu28-nav-2tab-20261119" [ref=e3371]
+      - cell "841" [ref=e3372]
+      - cell "2.1M" [ref=e3373]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e3377]
+        - cell "841" [ref=e3378]
+        - cell "2.1M" [ref=e3379]
