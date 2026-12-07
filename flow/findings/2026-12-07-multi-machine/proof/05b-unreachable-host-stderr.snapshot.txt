@@ -1,0 +1,6 @@
+$ bash -c cd /tmp/oas-proof/local-bad && bun /data/c4t/dev/worktrees/oas-multi-machine/bin/oas session list --limit 3 >/dev/null; echo exit=$?
+--- stdout
+exit=0
+--- stderr
+host deadbox: unreachable
+--- exit 0

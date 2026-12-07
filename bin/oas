@@ -2,6 +2,20 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
+import { writeSync } from "node:fs";
+
+/** Blocking write: process.stdout.write + process.exit truncates piped output at 8192 bytes (breaks ssh pulls). */
+function writeAll(fd: 1 | 2, text: string): void {
+  const buf = Buffer.from(text);
+  let off = 0;
+  while (off < buf.length) {
+    try {
+      off += writeSync(fd, buf, off);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EAGAIN") throw err;
+    }
+  }
+}
 
 // CLI command imports
 import { runSessionsCommand, type SessionsService } from "../src/cli/sessions";
@@ -477,8 +491,8 @@ async function handleSessionsCommand(parsed: ParsedArgs): Promise<void> {
     getSessions,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -504,8 +518,8 @@ async function maybeRunRemoteSession(sub: "read" | "detail", parsed: ParsedArgs)
   if (!isRemoteHost(hostName) || noHostsEnv()) return;
   const { rest } = splitHostFlags(rawSubArgs());
   const result = await runRemoteSession(sub, rest, loadConfig(), hostName);
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -575,8 +589,8 @@ async function handleReadCommand(parsed: ParsedArgs): Promise<void> {
   });
 
   const finalResult = withNotOnLocalHint(config, result);
-  process.stdout.write(finalResult.stdout);
-  process.stderr.write(finalResult.stderr);
+  writeAll(1, finalResult.stdout);
+  writeAll(2, finalResult.stderr);
   process.exit(finalResult.exitCode);
 }
 
@@ -604,8 +618,8 @@ async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
       host: hostOpt === undefined ? undefined : String(hostOpt),
       format: parsed.options["format"] as "text" | "json" | undefined,
     });
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
+    writeAll(1, result.stdout);
+    writeAll(2, result.stderr);
     process.exit(result.exitCode);
   }
 
@@ -618,8 +632,8 @@ async function handleSearchCommand(parsed: ParsedArgs): Promise<void> {
     searchSessions,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -643,8 +657,8 @@ async function handleListNewCommand(parsed: ParsedArgs): Promise<void> {
     list,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -680,8 +694,8 @@ async function handleDetailCommand(parsed: ParsedArgs): Promise<void> {
   });
 
   const finalResult = withNotOnLocalHint(config, result);
-  process.stdout.write(finalResult.stdout);
-  process.stderr.write(finalResult.stderr);
+  writeAll(1, finalResult.stdout);
+  writeAll(2, finalResult.stderr);
   process.exit(finalResult.exitCode);
 }
 
@@ -696,8 +710,8 @@ async function handleCloneCommand(parsed: ParsedArgs): Promise<void> {
     clone,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -735,8 +749,8 @@ async function handleExportCommand(restArgs: string[]): Promise<void> {
     getSession,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -774,8 +788,8 @@ async function handleSimilarCommand(parsed: ParsedArgs): Promise<void> {
     findSimilar,
   });
 
-  process.stdout.write(result.stdout);
-  process.stderr.write(result.stderr);
+  writeAll(1, result.stdout);
+  writeAll(2, result.stderr);
   process.exit(result.exitCode);
 }
 
@@ -1067,8 +1081,8 @@ async function handleSessionListSubcommand(args: string[]): Promise<void> {
         format: parsed.options["format"] as "text" | "json" | undefined,
         limit,
       });
-      process.stdout.write(result.stdout);
-      process.stderr.write(result.stderr);
+      writeAll(1, result.stdout);
+      writeAll(2, result.stderr);
       process.exit(result.exitCode);
     }
   }
@@ -1143,8 +1157,8 @@ async function main() {
   // R-13: Config inspection command
   if (command === "config") {
     const result = await runConfigCommand(restArgs);
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
+    writeAll(1, result.stdout);
+    writeAll(2, result.stderr);
     process.exit(result.exitCode);
   }
 

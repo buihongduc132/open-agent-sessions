@@ -1,0 +1,5 @@
+$ O session list --host nosuch
+--- stdout
+--- stderr
+unknown host "nosuch"; configured hosts: main2
+--- exit 1
