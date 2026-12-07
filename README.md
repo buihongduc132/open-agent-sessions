@@ -194,7 +194,7 @@ hosts:
     ssh: bhd-main2          # any ssh destination (alias or user@host)
     oas: /home/me/.oas/bin/oas   # ABSOLUTE path of oas on that machine (required)
     enabled: true           # default true
-    timeout_s: 120          # per-host timeout, default 120
+    # timeout_s: 600        # optional per-host override; omit to use the code default (DEFAULT_HOST_TIMEOUT_S, 300 s)
 ```
 
 `oas:` must be an absolute path: a non-interactive ssh shell often has no `oas` on its PATH.

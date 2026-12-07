@@ -39,7 +39,7 @@ export interface HostEntry {
   oas: string;
   /** Default true. */
   enabled: boolean;
-  /** Per-host timeout in seconds. Default 120 (DEFAULT_HOST_TIMEOUT_S). */
+  /** Per-host timeout in seconds. Default DEFAULT_HOST_TIMEOUT_S (src/config/hosts.ts). */
   timeout_s: number;
 }
 

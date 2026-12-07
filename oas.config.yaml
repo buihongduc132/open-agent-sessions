@@ -44,4 +44,4 @@ agents:
 #     ssh: bhd-main2
 #     oas: /home/me/.oas/bin/oas   # absolute path on that machine
 #     enabled: true
-#     timeout_s: 120
+#     # timeout_s: 600             # optional override; omit = code default (see README)

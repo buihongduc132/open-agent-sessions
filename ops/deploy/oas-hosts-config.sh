@@ -45,7 +45,6 @@ fi
   echo "    ssh: $peer_ssh"
   echo "    oas: $peer_oas"
   echo "    enabled: true"
-  echo "    timeout_s: 120"
   echo "# oas-hosts end"
 } > "$stripped.new"
 chmod 0600 "$stripped.new"

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { loadConfigFromFile } from "../src/config";
+import { DEFAULT_HOST_TIMEOUT_S } from "../src/config/hosts";
 import { makeFakeSsh, runCLI } from "./helpers/run-cli";
 
 /** oas-index-sync T7: deploy scripts (hosts config block + cron schedule), tested through PATH shims. */
@@ -130,6 +131,19 @@ describe("oas-hosts-config.sh (oas-index-sync T7) [C23][C24][D16]", () => {
     expect(count(twice, END)).toBe(1);
     expect(count(twice, "name: main2")).toBe(1);
     expect(twice).toBe(once);
+  });
+
+  test("managed block has no timeout_s (code default is the one source); stale 120 block is rewritten", () => {
+    mkdirSync(dirname(cfgPath(home)), { recursive: true });
+    writeFileSync(
+      cfgPath(home),
+      `${BEGIN}\nhosts:\n  - name: main2\n    ssh: bhd-main2\n    oas: /home/fake/.oas/bin/oas\n    enabled: true\n    timeout_s: 120\n${END}\n`,
+    );
+    expect(sh(HOSTS_CFG, peerArgs).status).toBe(0);
+    const text = readFileSync(cfgPath(home), "utf8");
+    expect(text).not.toContain("timeout_s");
+    expect(count(text, BEGIN)).toBe(1);
+    expect(loadConfigFromFile(cfgPath(home)).hosts[0].timeout_s).toBe(DEFAULT_HOST_TIMEOUT_S);
   });
 
   test("existing unrelated keys (host_name) are preserved", () => {

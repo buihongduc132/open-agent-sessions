@@ -6,14 +6,14 @@ import { validateHosts, DEFAULT_HOST_TIMEOUT_S } from "../src/config/hosts";
 const AGENTS = "agents:\n  - agent: pi\n    alias: pi\n    enabled: true\n";
 
 describe("hosts config (oas-multi-machine T1)", () => {
-  test("parses hosts with defaults (enabled true, timeout_s 120)", () => {
+  test("parses hosts with defaults (enabled true, timeout_s 300)", () => {
     const cfg = parseConfigText(
       `host_name: main4\nhosts:\n  - name: main2\n    ssh: bhd-main2\n    oas: /home/u/.oas/bin/oas\n${AGENTS}`,
     );
-    expect(DEFAULT_HOST_TIMEOUT_S).toBe(120);
+    expect(DEFAULT_HOST_TIMEOUT_S).toBe(300);
     expect(cfg.host_name).toBe("main4");
     expect(cfg.hosts).toEqual([
-      { name: "main2", ssh: "bhd-main2", oas: "/home/u/.oas/bin/oas", enabled: true, timeout_s: 120 },
+      { name: "main2", ssh: "bhd-main2", oas: "/home/u/.oas/bin/oas", enabled: true, timeout_s: 300 },
     ]);
     expect(cfg.agents.length).toBe(1);
   });
