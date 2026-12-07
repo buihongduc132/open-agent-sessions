@@ -36,8 +36,3 @@ agents:
   - agent: grok
     alias: grok
     enabled: true
-
-  - agent: claude
-    alias: main
-    enabled: true
-    path: ~/.claude/projects

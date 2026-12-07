@@ -32,5 +32,18 @@ export function loadStatsRuntime(cwd: string = process.cwd()): StatsRuntime {
     }
     break;
   }
+  config = withDefaultClaude(config);
   return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
+}
+
+/**
+ * Claude sessions are the bulk of the usage data but a claude entry makes every `oas search`/`list`
+ * parse thousands of files, so the repo config omits it. Stats add `claude:main` when none is set.
+ */
+export function withDefaultClaude(config: Config): Config {
+  if (config.agents.some((a) => a.agent === "claude")) return config;
+  const projects = join(homedir(), ".claude", "projects");
+  if (!existsSync(projects)) return config;
+  const entry = { agent: "claude", alias: "main", enabled: true, path: projects } as Config["agents"][number];
+  return { ...config, agents: [...config.agents, entry] };
 }
