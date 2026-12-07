@@ -411,3 +411,90 @@ Round 6 required action: the WRITER must revise the plan body (memoize `resolveP
 Independent gotcha-coverage, tech-lead, cite-strip and @V not run by the writer.
 
 | 10 | 6c4918d | 0 open (G-R3-1 memo + RED test present T2 line 187/195; popover and `coverage` UI field stripped; stderr counts cited [U2][U3]) | 0 open block/should (TL-R3-1 closed) | 0 removed, 0 open (OE2 `--since`/range stripped; OE3 popover stripped; OE1 `day` stripped) | PASS (D11/C11/G13 cite [U2][U3]; T12/T13 cite [U6][U7], present in intentions) | PASS (lanes A/B/C, seams T7-T11, integrator T13) | PASS (`## UI plan` present, DoD/User stories/Cases present, 0 dev-explanation strings, guard T10 regex incl. `oas.config`/`.yaml`) | PASS (no un-cited piece) | EXIT (@V single-agent read of committed SHA 6c4918d; reviewers not independently spawnable in this subagent run; no session id) |
+
+---
+
+## Scaffold contract (LOCKED by Task 1; the ONLY shared brief for RED and GREEN)
+Scaffold commit subject: `scaffold(oas-dashboard): contract types + fail-loud stubs`. Branch `feat/oas-dashboard`. Lock SHA = that commit (returned to the lead). Every stub body is `throw new Error("NOT_IMPLEMENTED: oas-dashboard <name>")`. RED writes failing tests against these signatures and MUST see a `NOT_IMPLEMENTED` failure. GREEN replaces bodies only; any signature change = contract-v2 (stop, tell the lead). Stack note: this repo has no DB, Prisma or SPA; the "FE" is one static `src/dash/page.html` (vanilla JS) fed by `src/dash/types.ts`. No lint script exists; the LOCK gate = `bun run typecheck` + `bun test` (baseline failures listed at the end).
+
+### C1. Types and constants (REAL code, not stubs): `src/stats/types.ts`
+| Symbol | Kind | Notes |
+|---|---|---|
+| `Axis`, `Metric`, `TokenCounts`, `SessionStats`, `AdapterSessionStats`, `StatsQuery`, `Cell`, `StatsGroup`, `StatsResult`, `QuotaCap` | types | exactly as Task 1 "Interfaces" |
+| `QuotaStatus`, `HostStateName`, `HostState`, `CollectResult`, `StatsSnapshot` | types | `CollectResult = { rows; hosts: HostState[]; coverage: Record<host, Record<"agent:alias", number>> }` (T7, T8, T9) |
+| `STATS_AXES`, `STATS_METRICS`, `QUOTA_PERIODS` | const | display order; single source for parse, validate, UI |
+| `DEFAULT_GROUP_BY=["agent"]`, `DEFAULT_METRICS=["sessions","tokens"]`, `MAX_GROUP_AXES=2` | const | defaults when flag/param absent |
+| `STATS_EXIT_OK=0`, `STATS_EXIT_FAILURE=1`, `STATS_EXIT_ARG=2` | const | `runStats` exit codes (C12) |
+| `STATS_ERR` = `STATS_TOO_MANY_AXES`, `STATS_UNKNOWN_AXIS`, `STATS_UNKNOWN_METRIC`, `STATS_BAD_MIN`, `STATS_BAD_WHERE`, `QUOTA_UNKNOWN_METRIC`, `QUOTA_BAD_LIMIT`, `QUOTA_BAD_PERIOD` | const | `StatsArgError.code`, quota config errors |
+| `NOT_IMPLEMENTED_PREFIX` | const | `"NOT_IMPLEMENTED: oas-dashboard"` (RED asserts failure message starts with it) |
+
+`src/dash/types.ts` (REAL): `HostView {name,state,chip}`, `QuotaView {status,text}`, `StatsApiResponse {result,hosts,quota,generatedAt}`, `ApiErrorResponse {error}`, `HealthzResponse {sha,refreshedAt,ok}`, `CellView {text,hint?}`, consts `DASH_DEFAULT_PORT=8797`, `DASH_DEFAULT_HOST="127.0.0.1"`, `DASH_DEFAULT_REFRESH_MS=300000`, `DASH_TAILNET_HTTPS_PORT=18799`.
+`src/dash/copy.ts` (REAL constants): `PAGE_TITLE`, `EMPTY_TABLE`, `NA_TEXT`, `PARTIAL_MARK`, `PARTIAL_HINT`, `QUOTA_UNSET`, `ERROR_BANNER`, `RETRY_LABEL`, `AXIS_LABELS`, `METRIC_LABELS` = the UI-plan copy table verbatim. Do NOT put any word of the T10 guard regex in `copy.ts` (comments included).
+`src/dash/api.ts` (consts REAL): `ROUTE_PAGE="/"`, `ROUTE_STATS="/api/stats"`, `ROUTE_HEALTHZ="/healthz"`.
+`src/cli/stats.ts` (REAL): `STATS_FORMATS=["json","text","rows"]`, `StatsFormat`, `StatsIo {out(s),err(s)}`.
+`src/config/types.ts` (EDITED): `Config.quota?: QuotaCap[]`, `Config.host_name?: string`.
+`src/core/types.ts` (EDITED): `Adapter.getSessionStats?(): AdapterSessionStats[]`, `AdapterHandle.getSessionStats?(): AdapterSessionStats[]`.
+`src/core/registry.ts:163` (EDITED, final): `buildHandle` passes `getSessionStats` through (`undefined` when the adapter lacks it). No adapter defines it yet, so existing behaviour is unchanged.
+
+### C2. Query grammar (shared by CLI flags and page query string)
+- `group-by` / `groupBy`: csv of axes (1-2). Default `agent`.
+- `metric`: csv of metrics. Default `sessions,tokens`.
+- `where`: `axis=v1,v2;axis2=v3` (`;` between axes, `,` between values).
+- `min`: `metric=N;metric2=M` (N numeric >= 0).
+- Error text: one line `<what is wrong>: "<bad token>"`; `StatsArgError.token` holds the token, `.code` a `STATS_ERR` value.
+- Group display value for a null axis value = `n/a` (`NA_TEXT`).
+
+### C3. Item table: file::symbol, signature, behaviour, Task, GREEN call sites, RED test file
+Paths are relative to the worktree. "RED file" = the NEW test file RED creates (no existing test file covers new modules); extra rows name EXISTING files RED must extend.
+
+| # | file::symbol | signature | expected behaviour (plan Task, cite) | GREEN wires / owns | RED file |
+|---|---|---|---|---|---|
+| 1 | `src/stats/project.ts::resolveProject` | `(cwd: string\|null\|undefined, opts?: ResolveProjectOptions): string\|null` | realpath then git worktree -> repo dir basename; else basename; `null` empty; memo per realpath, one git spawn per distinct cwd (`opts.gitCommonDir` injectable, `opts.memo` injectable). T2 [U2] G5 | body only | `test/stats-helpers.test.ts` |
+| 2 | `src/stats/project.ts::clearProjectMemo` | `(): void` | clears default module memo (tests). T2 | body only | `test/stats-helpers.test.ts` |
+| 3 | `src/stats/duration.ts::activeDurationMs` | `(timestamps: string[], capMs?: number): number\|null` | sorted gaps capped at `DEFAULT_GAP_CAP_MS` (1_800_000); `null` for < 2 valid. T2 [U2] G3 | body only | `test/stats-helpers.test.ts` |
+| 4 | `src/stats/tools.ts::classifyTool` | `(name: string): ToolClass` | `mcp__<server>__<tool>` -> mcp, else tool; `mcp__` alone -> tool. T2 G4 | body only | `test/stats-helpers.test.ts` |
+| 5 | `src/stats/aggregate.ts::aggregateStats` | `(rows: SessionStats[], query: StatsQuery): StatsResult` | T3 [U4] G2: metric rules + null/partial + where + min + sort desc first metric, nulls last; empty rows -> `groups:[]`, `sessionCount:0`; `totals` uses the same cell rules over filtered rows | body only | `test/stats-aggregate.test.ts` |
+| 6 | `src/stats/aggregate.ts::parseStatsArgs` | `(opts: Record<string,string\|number\|boolean>): StatsQuery` | T3 + C2 grammar; throws `StatsArgError` | body only | `test/stats-aggregate.test.ts` |
+| 7 | `src/stats/aggregate.ts::StatsArgError` | `class (code: StatsErrorCode, token: string, message: string)` | REAL class (not a stub) | none | `test/stats-aggregate.test.ts` |
+| 8 | `src/stats/aggregate.ts::sessionMetricValue`, `::sessionAxisValue` | `(row, metric): number\|null`, `(row, axis): string\|null` | helper seam: reused by `evaluateQuota` and `aggregateStats`; metric rules from T3 | body only | `test/stats-aggregate.test.ts` |
+| 9 | `src/stats/quota.ts::validateQuotaCaps` | `(raw: unknown): QuotaCap[]` | T6 G9: unknown metric -> `quota[<i>].metric "<x>" is not a known stat` (code `QUOTA_UNKNOWN_METRIC`); limit > 0; per in day/week/month; `undefined` -> `[]` | body; **call site** `src/config/validate.ts:14-60` (`validateConfig`): all three returns (`:16`, `:60`, and the `agents === undefined` return) must also carry `quota` (via `validateQuotaCaps(raw.quota)`) and `host_name` (string, trimmed, non-empty) | `test/stats-quota.test.ts`; EXTEND `test/config.test.ts` for the `validateConfig` carry-through |
+| 10 | `src/stats/quota.ts::evaluateQuota` | `(rows: SessionStats[], caps: QuotaCap[], now: Date): QuotaStatus[]` | T6: window start of current day/week/month of `now` (week starts Monday UTC); `ratio = used/limit`; `used:null` when all null; `agent`/`model` filters | body only | `test/stats-quota.test.ts` |
+| 11 | `src/stats/rowcache.ts::createRowCache` | `(cacheDir: string): RowCache` | T4 G6: keyed by `computeFingerprint(path,size,mtimeNs,ROWCACHE_PARSER_VERSION)` (`src/skill-usage/cache.ts:169`); file `0600`; `flush` persists | body only | `test/stats-extract-jsonl.test.ts` |
+| 12 | `src/stats/extract/claude.ts::extractClaudeStats` | `(filePath: string, entry: OtherAgentEntry): AdapterSessionStats` | T4 [U2]: tokens sum `message.usage` (`total=in+out`), last `message.model`, tools/mcp/skills, `activeMs`; bad line skipped | body; **call site** `src/adapters/claude.ts:85` (object returned by `createClaudeAdapter`): add `getSessionStats` iterating `collectJsonlFiles` + rowcache | `test/stats-extract-jsonl.test.ts`; EXTEND `test/claude-adapter.test.ts` (no regression + `getSessionStats` defined) |
+| 13 | `src/stats/extract/pi.ts::extractPiStats` | `(filePath: string, entry: OtherAgentEntry): AdapterSessionStats` | T4: header cwd, `model_change.modelId`, `usage`, `toolCall` names, skills via `extractSkillReads` (`src/skill-usage/parser.ts:73`) | body; **call site** `src/adapters/pi.ts:114` | `test/stats-extract-jsonl.test.ts`; EXTEND `test/pi-adapter.test.ts` |
+| 14 | `src/stats/extract/grok.ts::extractGrokStats` | `(dir: string, entry: OtherAgentEntry): AdapterSessionStats` | T4 A2: `summary.json info.cwd`; model/tokens from `chat_history.jsonl` else `null` | body; **call site** `src/adapters/grok.ts:146` | `test/stats-extract-jsonl.test.ts`; EXTEND `test/registry-grok.test.ts` |
+| 15 | `src/stats/extract/codex.ts::extractCodexStats` | `(dbPath: string, entry: AgentEntry, opts?: {rolloutTools?: boolean}): AdapterSessionStats[]` | T5 A1: `threads` table; `rolloutTools` default `false` (tools/mcp/skills `null`) until benchmark | body; **call site** `src/adapters/codex.ts:68` | `test/stats-extract-sqlite.test.ts`; EXTEND `test/codex-adapter.test.ts` |
+| 16 | `src/stats/extract/hermes.ts::extractHermesStats` | `(dbPath: string, entry: AgentEntry): AdapterSessionStats[]` | T5 G2: zero tokens + `tool_call_count>0` -> `tokens:null` | body; **call site** `src/adapters/hermes.ts:144` | `test/stats-extract-sqlite.test.ts`; EXTEND `test/hermes-adapter.test.ts` |
+| 17 | `src/stats/extract/zcode.ts::extractZcodeStats` | `(dbPath: string, entry: AgentEntry): AdapterSessionStats[]` | T5: `tokens:null`, tool counts from `tool_usage` | body; **call site** `src/adapters/zcode.ts:163` | `test/stats-extract-sqlite.test.ts`; EXTEND `test/registry-zcode.test.ts` |
+| 18 | `src/stats/extract/opencode.ts::extractOpencodeStats` | `(dbPath: string, entry: AgentEntry): AdapterSessionStats[]` | T5: `session(directory, model)`, `tokens_*`, tool `part` rows | body; **call sites** `src/adapters/opencode.ts:185` (db variant) and `:229` (jsonl variant: may omit `getSessionStats`, then coverage 0) | `test/stats-extract-sqlite.test.ts`; EXTEND `test/opencode-adapter.test.ts` |
+| 19 | `src/stats/collect.ts::resolveHostName` | `(config: {host_name?: string}): string` | T7: `host_name ?? os.hostname().split(".")[0]` | body only | `test/stats-collect.test.ts` |
+| 20 | `src/stats/collect.ts::collectLocalStats` | `(registry: AdapterRegistry, host: string): {rows; coverage}` | T7 G13: coverage key `<agent>:<alias>`; hookless adapter 0; error -> stderr line naming key, continue; stamps `host` | body only | `test/stats-collect.test.ts` |
+| 21 | `src/stats/collect.ts::writeSnapshot`, `::readSnapshot` | `(host, rows, dir?): void`, `(host, dir?): StatsSnapshot\|null` | T7 G8: `<dir>/<host>.json`, mode `0600`, no `title` key; default dir `~/.cache/oas/stats` (`DEFAULT_SNAPSHOT_DIR_SUFFIX`) | body only | `test/stats-collect.test.ts` |
+| 22 | `src/cli/stats.ts::runStats` | `(argv: Record<string,string\|number\|boolean>, io?: StatsIo): Promise<number>` | T7 [U2][U4] C12 C15: flags `group-by metric where min format local-only`; exit 2 + one-line stderr on `StatsArgError`; `--format rows` raw `SessionStats[]`; per-agent counts to stderr; stdout = result only. T8 swaps to `collectAllStats` unless `local-only` | body; **call site** `bin/oas:1001` (add `if (command === "stats")` next to `config`, using `parseArgs` at `bin/oas:350`; exit with the returned code) and `showHelp` at `bin/oas:685` (list flags); EXTEND `test/cli-help-output.test.ts` for the help lines | `test/cli-stats.test.ts` |
+| 23 | `src/stats/hosts.ts::collectAllStats` | `(config: Config, registry: AdapterRegistry, opts: {localOnly?: boolean}): Promise<CollectResult>` | T8 [U3] G1 G5 G7: always `--local-only` on remote calls; fail -> stale/offline + stderr line | body (BLOCKED on D merged; T13 gate C16) | `test/stats-hosts.test.ts` |
+| 24 | `src/dash/config.ts::getDashConfig` | `(): {port: number; host: string}` | T9 G12: only reader of `OAS_DASH_PORT`/`OAS_DASH_HOST`; defaults 8797 / `127.0.0.1`; invalid port -> Error naming the key | body only | `test/dash-config.test.ts` |
+| 25 | `src/dash/server.ts::startDash` | `(opts: StartDashOptions): DashHandle` | T9 G6 G7 G8 G11: `GET /` page, `GET /api/stats` (`StatsApiResponse`), `GET /healthz` (`HealthzResponse`); aggregate cached rows per request; one in-flight refresh; bad query -> 400 `ApiErrorResponse` | body; **call site** `bin/oas` `dash serve --port --host` (GREEN adds `if (command === "dash")` after the `stats` branch; reads `getDashConfig()`, `git rev-parse --short HEAD`) | `test/dash-server.test.ts` |
+| 26 | `src/dash/api.ts::statsQueryToSearch`, `::searchToStatsOpts` | `(query: StatsQuery): URLSearchParams`, `(params: URLSearchParams): Record<string,string>` | C2 grammar codec; `groupBy` <-> `group-by`; server calls `parseStatsArgs(searchToStatsOpts(url.searchParams))` | body only | `test/dash-server.test.ts` |
+| 27 | `src/dash/copy.ts::hostChip` | `(state: HostState, now: Date): string` | T10: `main2 · 12 min ago`; stale/offline `main2 · offline · cached 3 h ago` | body only | `test/dash-copy-guard.test.ts` |
+| 28 | `src/dash/copy.ts::cellText` | `(cell: Cell, metric: Metric): CellView` | T10 G2: null -> `{text:"n/a", hint:"This agent does not store tokens"}` (metric label lower-case); partial -> text ends with `~`, hint `PARTIAL_HINT`; number formatting is plain (`1.2M`, `45 min` for duration) | body only | `test/dash-copy-guard.test.ts` |
+| 29 | `src/dash/copy.ts::quotaText` | `(status: QuotaStatus\|null): string` | T10: `null` -> `No cap set`; else `1.2M / 5M tokens this week` | body only | `test/dash-copy-guard.test.ts` |
+| 30 | `src/dash/page.html` (NOT created by scaffold) | static page | T11 [U1][U2][U4]: GREEN of T11 creates it; absence is the RED reason for the T10 guard (a) and `test/dash-page.test.ts`. DOM contract below | create | `test/dash-page.test.ts`, `test/dash-copy-guard.test.ts` |
+| 31 | `ops/deploy/oas-dash.sh`, `ops/deploy/ecosystem.oas-dash.cjs` (NOT created by scaffold) | script | T12 [U6]: `oas-dash.sh [--dry-run]`; GREEN creates; absence is the RED reason | create | `test/dash-deploy-script.test.ts` |
+
+### C4. Page DOM contract (T11 GREEN builds, T11 RED asserts on the served HTML)
+`<title>OAS usage</title>`; root `<html data-style="linear">`; `<h1>` = `PAGE_TITLE`; ids: `host-chips`, `filter-chips`, `axis-select` (native `<select>` with `<label for="axis-select">`), `axis2-select`, `metric-list` (checkbox group), `quota-tiles`, `stats-table` (inside an `overflow-x:auto` container), `result-count` (`aria-live="polite"`), `error-banner` (`role="alert"`, button text `Try again`), `empty-state`. Page fetches `/api/stats` with the C2 grammar and renders only server strings (`HostView.chip`, `CellView.text/hint`, `QuotaView.text`).
+
+### C5. Existing test files RED must extend (summary)
+`test/config.test.ts` (quota + host_name carry-through, item 9), `test/cli-help-output.test.ts` (stats flags in help, item 22), `test/claude-adapter.test.ts`, `test/pi-adapter.test.ts`, `test/registry-grok.test.ts`, `test/codex-adapter.test.ts`, `test/hermes-adapter.test.ts`, `test/registry-zcode.test.ts`, `test/opencode-adapter.test.ts` (each: `getSessionStats` defined after GREEN, existing assertions unchanged). Fixtures: only inside the new tests' own temp dirs plus `test/helpers/test-db.ts` (EXISTING helper) for SQLite fixtures; JSONL fixtures under `test/fixtures/stats/` are created by RED (new directory, hand-written, no real content).
+
+### C6. Not wired by scaffold (GREEN must wire; each would change existing working behaviour)
+- Adapter `getSessionStats` definitions (items 12-18): `test/stats-contract.test.ts` asserts the claude adapter has none until GREEN.
+- `bin/oas` commands `stats` and `dash` (items 22, 25) and help text.
+- `src/config/validate.ts` quota + host_name carry-through (item 9).
+- `oas.config.yaml` claude entries + `pi:omo` repair (T7), `hosts:` main2 (T8).
+
+### C7. LOCK gate evidence (scaffold)
+- `bun run typecheck` exit 0.
+- `bun test test/stats-contract.test.ts` 2 pass.
+- Full `bun test` via `pueue` group `oas:test`: 2087 pass / 12 fail; all 12 fail identically on base `5341025` or are load-flaky (show-alias, 2 tests pass in isolation). Baseline-failing files: `cli-gap11-project-scope`, `cli-session-list-routing`, `cli-gaps-edge-cases-4` (buildForkChain), `cli-gap9-show-alias` (flaky under load). Only NEW failures block GREEN/integrator.
+- `bun test` with `bash -c` wrapper prints bun help in this host; run `pueue add -g oas:test -w <worktree> -- /home/bhd/.bun/bin/bun test`.
