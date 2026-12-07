@@ -15,6 +15,8 @@ import { runExportCommand, type ExportService, type ExportOptions } from "../src
 import { runDirExport } from "../src/cli/export-dir";
 import { parseExportFlags, exportHelpText } from "../src/cli/export-options";
 export { runDirExport, parseExportFlags, exportHelpText, type ExportOptions };
+import { runStats } from "../src/cli/stats";
+import { runDashServe } from "../src/dash/serve";
 import { runSimilarCommand, type SimilarService } from "../src/cli/similar";
 
 // TUI imports (R-15)
@@ -23,6 +25,7 @@ import type { ListService as TuiListService, DetailService as TuiDetailService, 
 
 // Core imports
 import { createAdapterRegistry } from "../src/core/registry";
+import { createAllAgentFactories } from "../src/core/agent-factories";
 import { createListService } from "../src/core/list";
 import { createCloneService, type CloneRegistry } from "../src/core/clone";
 import type { SessionSummary, SessionDetail, TimeRangeOptions, SessionReadOptions, SearchQuery, SessionListQuery, SessionListResult, AgentKind } from "../src/core/types";
@@ -90,24 +93,6 @@ function loadConfig(): Config {
 // ============================================================================
 // Service Creation
 // ============================================================================
-
-/**
- * Returns factory functions for all supported agent types.
- * Codex/claude adapters use the `path` field from config, if present.
- */
-function createAllAgentFactories(cwd: string) {
-  return {
-    opencode: (entry: AgentEntry) => createOpenCodeAdapter(entry as any, { cwd }),
-    codex: (entry: AgentEntry) => createCodexAdapter(entry as any, { defaultPath: (entry as any).path }),
-    claude: (entry: AgentEntry) => createClaudeAdapter(entry as any, {}),
-    hermes: (entry: AgentEntry) => createHermesAdapter(entry as any),
-    gemini: (entry: AgentEntry) => createGeminiAdapter(entry as any),
-    antigravity: (entry: AgentEntry) => createAntigravityAdapter(entry as any),
-    pi: (entry: AgentEntry) => createPiAdapter(entry as any, {}),
-    zcode: (entry: AgentEntry) => createZcodeAdapter(entry as any),
-    grok: (entry: AgentEntry) => createGrokAdapter(entry as any),
-  };
-}
 
 function createSessionsService(config: Config): SessionsService {
   const registry = createAdapterRegistry(config, createAllAgentFactories(process.cwd()));
@@ -701,6 +686,16 @@ function showHelp() {
   console.log("    session search        Search sessions by content");
   console.log("    session similar <id>  Find similar sessions");
   console.log("");
+  console.log("  Usage stats:");
+  console.log("    stats                 Aggregate usage by axis (project|agent|model|host) and stat");
+  console.log("      --group-by AXES       Up to 2 axes, comma separated (default: agent)");
+  console.log("      --metric STATS        sessions,messages,tokens,duration,tools,mcp,skills");
+  console.log("      --where FILTER        axis=v1,v2;axis2=v3");
+  console.log("      --min LIMITS          stat=N;stat2=M (drop groups below N)");
+  console.log("      --format FORMAT       json (default), text or rows");
+  console.log("      --local-only          Skip remote hosts");
+  console.log("    dash serve            Serve the usage dashboard (--port N, --host ADDR)");
+  console.log("");
   console.log("  Utility:");
   console.log("    config                Inspect config");
   console.log("    onboard               Initialize bd (beads) for the project");
@@ -1003,6 +998,21 @@ async function main() {
     process.stdout.write(result.stdout);
     process.stderr.write(result.stderr);
     process.exit(result.exitCode);
+  }
+
+  // oas-dashboard: usage stats and the dashboard server
+  if (command === "stats") {
+    const parsed = parseArgs(restArgs);
+    if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
+    process.exitCode = await runStats(parsed.options);
+    return;
+  }
+
+  if (command === "dash") {
+    const parsed = parseArgs(restArgs);
+    if (parsed.options["help"] || parsed.options["h"] || parsed.command !== "serve") { showHelp(); return; }
+    await runDashServe(parsed.options, import.meta.path);
+    return;
   }
 
   if (command === "onboard") {
