@@ -282,3 +282,10 @@ describe("hermes adapter", () => {
     });
   });
 });
+
+describe("hermes adapter: getSessionStats hook (oas-dashboard item 16)", () => {
+  it("exposes getSessionStats", () => {
+    const db = createTestHermesDb();
+    expect(typeof makeAdapter(db).getSessionStats).toBe("function");
+  });
+});

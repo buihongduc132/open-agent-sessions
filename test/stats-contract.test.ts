@@ -36,8 +36,17 @@ describe("stats contract (scaffold)", () => {
     expect(unused.length).toBe(0);
   });
 
-  test("claude adapter has no getSessionStats until GREEN wires it", () => {
+  test("claude adapter exposes getSessionStats returning the contract shape", () => {
     const adapter = createClaudeAdapter({ agent: "claude", alias: "t", enabled: true, path: "/nonexistent" } as never);
-    expect(adapter.getSessionStats).toBeUndefined();
+    expect(typeof adapter.getSessionStats).toBe("function");
+    const rows: AdapterSessionStats[] = adapter.getSessionStats!();
+    expect(Array.isArray(rows)).toBe(true);
+    for (const row of rows) {
+      expect(typeof row.id).toBe("string");
+      expect(row.agent).toBe("claude");
+      expect(row.alias).toBe("t");
+      expect("project" in row && "model" in row && "tokens" in row && "tools" in row).toBe(true);
+      expect("host" in row).toBe(false);
+    }
   });
 });

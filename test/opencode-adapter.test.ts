@@ -2258,3 +2258,29 @@ describe("OpenCode Adapter", () => {
     });
   });
 });
+
+describe("opencode adapter: getSessionStats hook (oas-dashboard item 18)", () => {
+  test("db-mode adapter exposes getSessionStats", () => {
+    const dir = join(tmpdir(), `opencode-stats-${Date.now()}-${process.pid}`);
+    mkdirSync(dir, { recursive: true });
+    const dbFile = join(dir, "opencode.db");
+    const d = new Database(dbFile);
+    d.run(`CREATE TABLE project (id TEXT PRIMARY KEY, worktree TEXT NOT NULL, vcs TEXT, name TEXT, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)`);
+    d.run(`CREATE TABLE session (id TEXT PRIMARY KEY, project_id TEXT NOT NULL, parent_id TEXT, slug TEXT NOT NULL, directory TEXT NOT NULL, title TEXT NOT NULL, version TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL)`);
+    d.run(`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)`);
+    d.run(`CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL)`);
+    d.close();
+    try {
+      const entry: OpenCodeAgentEntry = {
+        agent: "opencode",
+        alias: "main",
+        enabled: true,
+        storage: { mode: "db", db_path: dbFile, jsonl_path: join(dir, "none.jsonl") } as OpenCodeStorageConfig,
+      };
+      const adapter = createOpenCodeAdapter(entry, { cwd: dir });
+      expect(typeof adapter.getSessionStats).toBe("function");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -383,3 +383,16 @@ describe("claude adapter", () => {
     );
   });
 });
+
+describe("claude adapter: getSessionStats hook (oas-dashboard item 12)", () => {
+  test("exposes getSessionStats and keeps listSessions unchanged", () => {
+    const dir = tempDir();
+    writeSession(join(dir, "ses_stats.jsonl"), [
+      { type: "user", timestamp: "2026-02-01T01:00:00Z", content: "hi" },
+    ]);
+    const adapter = createClaudeAdapter({ agent: "claude", alias: "t", enabled: true, path: dir } as never);
+    expect(typeof adapter.getSessionStats).toBe("function");
+    expect(adapter.listSessions().length).toBe(1);
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

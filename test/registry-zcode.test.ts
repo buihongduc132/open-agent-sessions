@@ -173,3 +173,11 @@ describe("zcode adapter — registry/normalize integration", () => {
     expect(ids).not.toContain("sess_archived");
   });
 });
+
+describe("zcode adapter: getSessionStats hook (oas-dashboard item 17)", () => {
+  it("exposes getSessionStats", () => {
+    const db = createTestZcodeDb();
+    const adapter = createZcodeAdapter({ agent: "zcode", alias: "default", enabled: true } as ZcodeEntry, { dbPath: db });
+    expect(typeof adapter.getSessionStats).toBe("function");
+  });
+});
