@@ -853,7 +853,7 @@ function showHelp() {
   console.log("    session export <ref>  Export session (csf/markdown/text)");
   console.log("    session clone         Clone session between agents");
   console.log("    session search        Search sessions by content");
-  console.log("    sync [--host NAME]    Refresh the local index of other machines (metadata + short snippet)");
+  console.log("    oas sync [--host NAME]  Refresh the local index of other machines (metadata + short snippet)");
   console.log("    --fresh               list/search: live ssh pull instead of the synced index");
   console.log("    --with-snippet        list: add a short redacted snippet per row (used by sync)");
   console.log("    session similar <id>  Find similar sessions");

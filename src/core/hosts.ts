@@ -4,7 +4,7 @@
  * flow/plans/2026-12-07-multi-machine.md).
  */
 import type { HostEntry } from "../config/types";
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { SessionSummary } from "./types";
@@ -162,7 +162,8 @@ export function writeCache(name: string, rows: SessionSummary[], dir?: string): 
   const target = dir ?? defaultCacheDir();
   mkdirSync(target, { recursive: true, mode: CACHE_DIR_MODE });
   try {
-    chmodSync(target, CACHE_DIR_MODE);
+    // drop group/other bits only; never re-grant owner write on a read-only dir [C21]
+    chmodSync(target, statSync(target).mode & CACHE_DIR_MODE);
   } catch {
     // not owner of a pre-existing dir: leave as is
   }

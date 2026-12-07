@@ -214,7 +214,7 @@ oas --version                              # version and git commit
 - A machine that is down or slow never blocks the rest: its name is printed on stderr and the exit code stays 0.
 - After each good pull oas keeps the row metadata (no transcripts) in `~/.cache/oas/hosts/<name>.json` (mode 0600). While a machine is unreachable its cached rows are shown with `stale: true` (text output: `(stale)` suffix) and a stderr line with the cache time.
 
-## Synced index (oas sync)
+### Synced index (oas sync)
 
 `oas session list|search` answer from a local index of every machine: metadata plus a short snippet (first user text and last assistant text, max 500 chars, secrets redacted). Bodies are never copied.
 
