@@ -80,3 +80,18 @@ describe("Pi Adapter", () => {
     rmSync(tmpDir, { recursive: true, force: true });
   });
 });
+
+describe("pi adapter: getSessionStats hook (oas-dashboard item 13)", () => {
+  test("exposes getSessionStats", () => {
+    const dir = join(homedir(), ".oas-test-pi-stats-" + process.pid);
+    mkdirSync(join(dir, "s1"), { recursive: true });
+    writeFileSync(join(dir, "s1", "events.jsonl"), JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
+    try {
+      const adapter = createPiAdapter({ agent: "pi", alias: "pi-test", enabled: true }, { defaultPath: dir });
+      expect(typeof adapter.getSessionStats).toBe("function");
+      expect(adapter.listSessions()).toHaveLength(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -97,3 +97,15 @@ describe("grok adapter — registry/normalize integration", () => {
     expect(sessions[0].parentSessionId).toBe(PARENT_ID);
   });
 });
+
+describe("grok adapter: getSessionStats hook (oas-dashboard item 14)", () => {
+  it("exposes getSessionStats", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oas-grok-stats-"));
+    try {
+      const adapter = createGrokAdapter({ agent: "grok", alias: "default", enabled: true } as never, { sessionsDir: dir });
+      expect(typeof adapter.getSessionStats).toBe("function");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

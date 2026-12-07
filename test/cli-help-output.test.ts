@@ -84,3 +84,13 @@ describe.skipIf(CI)("CLI: new help output structure (oas session <action>)", () 
     expect(help).toContain("oas session");
   });
 });
+
+describe.skipIf(CI)("CLI: help lists oas stats (oas-dashboard item 22)", () => {
+  test("help names the stats command and every stats flag", async () => {
+    const { stdout } = await runCLI(["--help"]);
+    expect(stdout).toContain("stats");
+    for (const flag of ["--group-by", "--metric", "--where", "--min", "--format", "--local-only"]) {
+      expect(stdout).toContain(flag);
+    }
+  });
+});
