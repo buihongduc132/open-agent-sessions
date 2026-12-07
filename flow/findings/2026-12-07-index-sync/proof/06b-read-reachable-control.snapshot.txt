@@ -1,0 +1,5 @@
+$ bash -c O session read --session hermes:hermes:4ac6c484-c4a0-43e2-9612-a7dcf26dda8a --host main2 --last 1 --format json | bun -e "const d=JSON.parse(await Bun.stdin.text());console.log(JSON.stringify({id:d.id||d.session?.id,messages:(d.messages||[]).length}))"
+--- stdout
+{"id":"4ac6c484-c4a0-43e2-9612-a7dcf26dda8a","messages":1}
+--- stderr
+--- exit 0

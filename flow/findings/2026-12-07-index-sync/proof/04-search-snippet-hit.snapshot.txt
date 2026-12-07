@@ -1,0 +1,10 @@
+$ bash -c : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shim:$PATH; echo "query: deliverable (word absent from every title, present in snippets)"; O session search --text deliverable | head -5 | cut -c1-120; echo "hits: $(O session search --text deliverable | grep -c "^\[main2\]")"; echo "titles containing the word: $(O session list --limit 0 | grep -ci deliverable)"; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+query: deliverable (word absent from every title, present in snippets)
+[main2] [hermes:hermes] Read /home/bhd/Documents/Projects/bhd/qr-payment… #6 (20261126_134043_b0d6f5) (synced 0m ago)
+[main2] [hermes:hermes] Read /data/worktrees/qr-payment-int-deploy/BRIEF… (20261126_135312_8a9ef9) (synced 0m ago)
+hits: 2
+titles containing the word: 0
+ssh calls: 0
+--- stderr
+--- exit 0

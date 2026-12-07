@@ -1,0 +1,6 @@
+$ bash -c cd /tmp/oas-idx/local-bad; export PATH=/tmp/oas-idx/shimbad:$PATH; O session read --session hermes:hermes:4ac6c484-c4a0-43e2-9612-a7dcf26dda8a --host main2 --last 2 | cut -c1-200; echo "exit=${PIPESTATUS[0]}"
+--- stdout
+exit=1
+--- stderr
+session body lives on main2, not synced (host unreachable)
+--- exit 0

@@ -1,0 +1,8 @@
+$ bash -c : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shim:$PATH; O session search --text session --fresh | head -3 | cut -c1-130; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+[main4] [opencode:opencode] New session - 2026-11-15T05:37:37.239Z (ses_e2249f628ffeXP6xJY08OkdKNj)
+[main4] [opencode:opencode] New session - 2026-11-11T11:03:03.730Z (ses_e35b972cdffekQlRvJebZrLRZF)
+[main4] [opencode:opencode] New session - 2026-11-11T10:01:58.093Z (ses_e35f161b2ffelkXgl4JfaZujuW)
+ssh calls: 1
+--- stderr
+--- exit 0

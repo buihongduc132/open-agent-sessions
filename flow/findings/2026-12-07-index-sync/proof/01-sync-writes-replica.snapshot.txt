@@ -1,0 +1,9 @@
+$ bash -c O sync; echo "-- replica file:"; f=$XDG_CACHE_HOME/oas/index/main2.json; stat -c "mode=%a size=%s %n" $f; stat -c "dir mode=%a %n" $XDG_CACHE_HOME/oas/index; bun -e "const j=JSON.parse(require(\"fs\").readFileSync(\"$f\",\"utf8\"));console.log(\"rows=\"+j.rows.length,\"synced_at=\"+j.ts,\"rows_with_snippet=\"+j.rows.filter(r=>r.snippet).length)"
+--- stdout
+main2: synced 2231 rows in 2.1s
+-- replica file:
+mode=600 size=1112428 /tmp/oas-idx/cache/oas/index/main2.json
+dir mode=700 /tmp/oas-idx/cache/oas/index
+rows=2231 synced_at=2026-12-07T14:51:56.302Z rows_with_snippet=985
+--- stderr
+--- exit 0

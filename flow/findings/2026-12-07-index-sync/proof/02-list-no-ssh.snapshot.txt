@@ -1,0 +1,14 @@
+$ bash -c export PATH=/tmp/oas-idx/shim:$PATH; time (O session list --limit 5 | cut -c1-130); echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+[main2] [hermes:hermes] [main] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a... (synced 0m ago)
+[main2] [hermes:hermes] [main] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997... (synced 0m ago)
+[main2] [hermes:hermes] [main] Set up cursor bot workspace #20 (746ebfa6-36e3-4b8e-ae18-dfe875712... (synced 0m ago)
+[main2] [hermes:hermes] [main] Set up cursor bot workspace #19 (0bcfe17e-91fd-485e-a23d-c73dbf013... (synced 0m ago)
+[main2] [hermes:hermes] [main] Find contradictions in notebook lines #10 (a2773ed9-d8f2-4bb3-b612... (synced 0m ago)
+ssh calls: 0
+--- stderr
+
+real	0m0.391s
+user	0m0.391s
+sys	0m0.110s
+--- exit 0

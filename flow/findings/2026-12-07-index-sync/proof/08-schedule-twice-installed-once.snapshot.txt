@@ -1,0 +1,9 @@
+$ bash -c export PATH=/tmp/oas-idx/cron:$PATH OAS_SYNC_OAS=/tmp/oas-idx/remote-oas.sh; bash /data/c4t/dev/worktrees/oas-index-sync/ops/deploy/oas-sync-schedule.sh; echo "-- run 2"; bash /data/c4t/dev/worktrees/oas-index-sync/ops/deploy/oas-sync-schedule.sh; echo "-- crontab (shim file) lines with # oas-sync: $(crontab -l | grep -c "# oas-sync")"; crontab -l | cut -c1-200
+--- stdout
+oas-sync cron installed: */10 * * * * PATH=/home/bhd/.bun/bin:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock /tmp/oas-idx/remote-oas.sh sync >>$HOME/.cache/oas/sync.log 2>&1 # oas-sync
+-- run 2
+oas-sync cron installed: */10 * * * * PATH=/home/bhd/.bun/bin:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock /tmp/oas-idx/remote-oas.sh sync >>$HOME/.cache/oas/sync.log 2>&1 # oas-sync
+-- crontab (shim file) lines with # oas-sync: 1
+*/10 * * * * PATH=/home/bhd/.bun/bin:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock /tmp/oas-idx/remote-oas.sh sync >>$HOME/.cache/oas/sync.log 2>&1 # oas-sync
+--- stderr
+--- exit 0

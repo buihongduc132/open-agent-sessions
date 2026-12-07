@@ -1,0 +1,15 @@
+$ bash -c cd /tmp/oas-idx/local-bad; : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shimbad:$PATH; echo "(config ssh host renamed to bhd-deadhost-nosuch; ssh shim fails with 255)"; time (O session list --limit 3 | cut -c1-130); O session search --text workspace | head -2 | cut -c1-130; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+(config ssh host renamed to bhd-deadhost-nosuch; ssh shim fails with 255)
+[main2] [hermes:hermes] [main] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a... (synced 0m ago)
+[main2] [hermes:hermes] [main] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997... (synced 0m ago)
+[main2] [hermes:hermes] [main] Set up cursor bot workspace #20 (746ebfa6-36e3-4b8e-ae18-dfe875712... (synced 0m ago)
+[main2] [hermes:hermes] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a7dcf26dda8a) (synced 0m ago)
+[main2] [hermes:hermes] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997ab20) (synced 0m ago)
+ssh calls: 0
+--- stderr
+
+real	0m0.426s
+user	0m0.453s
+sys	0m0.089s
+--- exit 0
