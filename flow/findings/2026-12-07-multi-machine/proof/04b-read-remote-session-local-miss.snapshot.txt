@@ -1,0 +1,5 @@
+$ O session read --session hermes:hermes:746ebfa6-36e3-4b8e-ae18-dfe875712afb --last 2
+--- stdout
+--- stderr
+Unknown agent "hermes". Available agents: opencode
+--- exit 1

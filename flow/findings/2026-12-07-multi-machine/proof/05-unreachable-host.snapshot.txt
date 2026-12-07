@@ -1,0 +1,7 @@
+$ bash -c cd /tmp/oas-proof/local-bad && bun /data/c4t/dev/worktrees/oas-multi-machine/bin/oas session list --limit 0 | awk '{print $1}' | sort | uniq -c
+--- stdout
+   2229 [main2]
+     12 [main4]
+--- stderr
+host deadbox: unreachable
+--- exit 0

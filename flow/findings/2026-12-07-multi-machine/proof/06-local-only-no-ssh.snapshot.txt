@@ -1,0 +1,6 @@
+$ bash -c cd /tmp/oas-proof/local-bad && PATH=/tmp/oas-proof/shim:$PATH bun /data/c4t/dev/worktrees/oas-multi-machine/bin/oas session list --limit 0 --local-only | awk '{print $1}' | sort | uniq -c; echo "ssh calls: $(cat /tmp/oas-proof/ssh-calls.log 2>/dev/null | wc -l)"
+--- stdout
+     12 [opencode:opencode]
+ssh calls: 0
+--- stderr
+--- exit 0

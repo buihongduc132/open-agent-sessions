@@ -1,0 +1,7 @@
+$ bash -c cd /tmp/oas-proof/local-bad && PATH=/tmp/oas-proof/shim:$PATH bun /data/c4t/dev/worktrees/oas-multi-machine/bin/oas session list --limit 1 >/dev/null 2>&1; echo "ssh calls: $(cat /tmp/oas-proof/ssh-calls.log | wc -l)"; cut -c1-120 /tmp/oas-proof/ssh-calls.log
+--- stdout
+ssh calls: 2
+ssh called: -o BatchMode=yes -o ConnectTimeout=5 bhd-main4 '/tmp/oas-proof/remote-oas.sh' 'session' 'list' --local-only 
+ssh called: -o BatchMode=yes -o ConnectTimeout=5 203.0.113.1 '/bin/oas' 'session' 'list' --local-only '--limit' '1' '--f
+--- stderr
+--- exit 0
