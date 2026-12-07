@@ -8,6 +8,7 @@ import {
 
 import { validateQuotaCaps } from "../stats/quota";
 import { AGENT_ORDER, SUPPORTED_AGENTS } from "../core/constants";
+import { validateHosts } from "./hosts";
 
 const ALLOWED_AGENTS: AgentKind[] = SUPPORTED_AGENTS;
 const STORAGE_MODES: OpenCodeStorageMode[] = ["auto", "db", "jsonl"];
@@ -23,10 +24,19 @@ export function validateConfig(raw: unknown): Config {
     );
   }
 
-  const extras = validateExtras(raw as Record<string, unknown>);
-  const agentsRaw = (raw as Record<string, unknown>).agents;
+  const rawRecord = raw as Record<string, unknown>;
+  const hostName = validateHostName(rawRecord.host_name);
+  const hosts = validateHosts(rawRecord.hosts, hostName);
+  const hostFields: Pick<Config, "hosts" | "host_name" | "quota"> = {};
+  if (hosts !== undefined) hostFields.hosts = hosts;
+  if (hostName !== undefined) hostFields.host_name = hostName;
+  if (rawRecord.quota !== undefined && rawRecord.quota !== null) {
+    hostFields.quota = validateQuotaCaps(rawRecord.quota);
+  }
+
+  const agentsRaw = rawRecord.agents;
   if (agentsRaw === undefined) {
-    return { agents: [], ...extras };
+    return { agents: [], ...hostFields };
   }
 
   if (!Array.isArray(agentsRaw)) {
@@ -59,23 +69,15 @@ export function validateConfig(raw: unknown): Config {
     return a.alias.localeCompare(b.alias);
   });
 
-  return { agents: sorted, ...extras };
+  return { agents: sorted, ...hostFields };
 }
 
-/** oas-dashboard: optional `quota` and `host_name`, carried on every return path. */
-function validateExtras(record: Record<string, unknown>): Pick<Config, "quota" | "host_name"> {
-  const extras: Pick<Config, "quota" | "host_name"> = {};
-  if (record.quota !== undefined && record.quota !== null) {
-    extras.quota = validateQuotaCaps(record.quota);
+function validateHostName(raw: unknown): string | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string" || raw.trim().length === 0) {
+    throw new Error(`Config validation error: "host_name" must be a non-empty string`);
   }
-  const hostName = record.host_name;
-  if (hostName !== undefined && hostName !== null) {
-    if (typeof hostName !== "string" || hostName.trim() === "") {
-      throw new Error('Config validation error: "host_name" must be a non-empty string');
-    }
-    extras.host_name = hostName.trim();
-  }
-  return extras;
+  return raw;
 }
 
 function validateAgentEntry(raw: unknown, index: number): AgentEntry {

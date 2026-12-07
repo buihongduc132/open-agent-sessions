@@ -58,9 +58,10 @@ export function formatSessionRow(session: SessionSummary, opts?: FormatSessionRo
   const rawTitle = session.title.trim().length > 0 ? session.title : session.id;
   const title = rawTitle === session.id ? rawTitle : sanitizeTitle(rawTitle);
 
-  const row = title === session.id
+  const base = title === session.id
     ? `${label} ${roleTag} ${session.id}`
     : `${label} ${roleTag} ${title} (${session.id})`;
+  const row = withHostMarks(base, session);
 
   return opts?.full ? row : truncateText(row, 100);
 }
@@ -360,14 +361,20 @@ export function truncateText(text: string, maxLength: number): string {
  * Used by search.ts, children.ts, and tree.ts (whereas the table-formatted
  * `formatSessionRow` above is used by list.ts and sessions.ts).
  */
-export function formatSessionRowSimple(session: { agent: string; alias: string; id: string; title: string }): string {
+export function formatSessionRowSimple(session: { agent: string; alias: string; id: string; title: string; host?: string; stale?: boolean }): string {
   const label = `[${session.agent}:${session.alias}]`;
   const rawTitle = session.title.trim().length > 0 ? session.title : session.id;
   const title = rawTitle === session.id ? rawTitle : sanitizeTitle(rawTitle);
   if (title === session.id) {
-    return `${label} ${session.id}`;
+    return withHostMarks(`${label} ${session.id}`, session);
   }
-  return `${label} ${title} (${session.id})`;
+  return withHostMarks(`${label} ${title} (${session.id})`, session);
+}
+
+/** Multi-host marks: `[host] ` prefix when host set, ` (stale)` suffix when stale. */
+function withHostMarks(row: string, session: { host?: string; stale?: boolean }): string {
+  const tagged = session.host ? `[${session.host}] ${row}` : row;
+  return session.stale ? `${tagged} (stale)` : tagged;
 }
 
 // ============================================================================

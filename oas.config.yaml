@@ -36,3 +36,12 @@ agents:
   - agent: grok
     alias: grok
     enabled: true
+
+# Multi-machine (optional): sessions of other machines, pulled over ssh. See README "Multi-machine".
+# host_name: main4
+# hosts:
+#   - name: main2
+#     ssh: bhd-main2
+#     oas: /home/me/.oas/bin/oas   # absolute path on that machine
+#     enabled: true
+#     timeout_s: 120

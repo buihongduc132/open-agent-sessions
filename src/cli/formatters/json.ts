@@ -89,6 +89,9 @@ export function formatSessionsJson(sessions: SessionSummary[]): string {
     message_count: session.message_count,
     created_at: toISO8601UTC(session.created_at),
     updated_at: toISO8601UTC(session.updated_at),
+    // Multi-host keys appear only when set (single-host output stays byte-identical).
+    ...(session.host !== undefined ? { host: session.host } : {}),
+    ...(session.stale ? { stale: true } : {}),
   }));
   return JSON.stringify(output, null, 2) + "\n";
 }

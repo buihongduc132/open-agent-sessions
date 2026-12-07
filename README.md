@@ -182,6 +182,38 @@ type SessionPart =
 
 ---
 
+## Multi-machine
+
+`oas session list|search|read|detail` can show the sessions of other machines. Each machine lists the OTHER machines under `hosts:` in its own config. oas runs itself on each host over `ssh` (no server, no sync, no stored credential) and merges the rows, tagged with the machine name.
+
+```yaml
+# oas.config.yaml on machine "main4"
+host_name: main4            # optional, default: this machine's hostname
+hosts:
+  - name: main2             # shown as the `host` tag; not "local", not host_name
+    ssh: bhd-main2          # any ssh destination (alias or user@host)
+    oas: /home/me/.oas/bin/oas   # ABSOLUTE path of oas on that machine (required)
+    enabled: true           # default true
+    timeout_s: 120          # per-host timeout, default 120
+```
+
+`oas:` must be an absolute path: a non-interactive ssh shell often has no `oas` on its PATH.
+
+```bash
+oas session list --limit 0                 # every machine, newest first
+oas session list --host main2              # only main2 (also: --host local, --host all)
+oas session list --local-only              # ignore hosts:, this machine only
+OAS_NO_HOSTS=1 oas session list            # same as --local-only, for any command
+oas session read <id> --host main2         # read a transcript on main2 (detail works the same)
+oas --version                              # version and git commit
+```
+
+- ssh runs with `BatchMode=yes` and `ConnectTimeout=5`: key login only, never a password prompt.
+- `--limit N` gives the N newest rows across all machines.
+- JSON output stays a plain array; each row has a `host` field only when hosts are configured.
+- A machine that is down or slow never blocks the rest: its name is printed on stderr and the exit code stays 0.
+- After each good pull oas keeps the row metadata (no transcripts) in `~/.cache/oas/hosts/<name>.json` (mode 0600). While a machine is unreachable its cached rows are shown with `stale: true` (text output: `(stale)` suffix) and a stderr line with the cache time.
+
 ## Configuration
 
 Config file resolution order (first found wins):
