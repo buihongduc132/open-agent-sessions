@@ -9,3 +9,7 @@
 - Goal words (verbatim): "implement them completely and also deployed and post progress into that slack channel"
 - Open question self-resolved (find-and-read from other box vs full backup): see `flow/plans/2026-12-07-multi-machine.design.md`.
 - Dependency: dashboard item (`flow/intentions/2026-12-07-dashboard.md` [U3]) consumes this feature.
+
+## [U2] 2026-12-07 16:35 (Slack, answer to "why now / backup vs find"), user verbatim:
+> a. we are just sync indexing or embedding (like small / metadta) to be able to quickly search , but if the data not available in the host then we will accept that instead of trying to make it being the completed N copied everywhere ;
+- Effect: supersedes design choice A (query-time ssh pull, `flow/plans/2026-12-07-multi-machine.design.md`) for SEARCH. Bodies stay un-replicated (accepted).
