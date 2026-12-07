@@ -25,7 +25,7 @@ if [ -n "$(listener "$TAILNET_PORT")" ] && ! tailscale serve status 2>/dev/null 
   exit 1
 fi
 
-run pm2 startOrReload ops/deploy/ecosystem.oas-dash.cjs --update-env
+run pm2 startOrReload ops/deploy/ecosystem.oas-dash.config.cjs --update-env
 run pm2 save
 run tailscale serve --bg --https="$TAILNET_PORT" "http://127.0.0.1:$PORT"
 
