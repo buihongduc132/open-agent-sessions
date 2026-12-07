@@ -225,3 +225,64 @@ Open findings for round 2 (step 1):
 - [TL-1] T2/T3 do not say whether remote calls get the user's `--limit`. State it: forward `--limit` unchanged to each remote (top-N per host is a superset of global top-N) and re-apply after merge; add a test row for C11.
 
 Writer r7: GC-1 NOT applied: `test/helpers/run-cli.ts` exists on disk (`test/helpers/` holds `run-cli.ts`, `test-db.ts`); `test/run-cli.ts` does not. Plan path is correct (r4 withdrew GC-1). GC-2 applied: one G5 string `remote oas returned non-JSON output` in design, T2 test, C4. TL-1 applied: Global Constraints rule + T2 test row + T3 test row assert `--limit` forwarded and re-applied (C11).
+
+## SCAFFOLD CONTRACT (lock; the ONLY shared brief for RED and GREEN)
+Scaffold commit on `feat/multi-machine`; RED branches from the lock SHA, GREEN branches from the lock SHA. Contract gap => STOP, report to lead, never guess. Stub body = `throw new Error('NOT_IMPLEMENTED: oas-multi-machine <name>')`. DB/prisma/migration/FE/API-route: N/A (CLI-only plan, UI plan none). Typecheck: worktree `node_modules` is a symlink to the main4 install (npm ci fails on lockfile); `bun run typecheck` exit 0. No lint script exists in package.json.
+
+Baseline: `bun test` full suite on main has pre-existing failures (cli-gap9-show-alias, cli-gap11-project-scope, cli-session-list-routing, cli-gaps-edge-cases-4: 10 fails, identical on main and on the scaffold). Not caused by this plan; GREEN must not add failures beyond those.
+
+Deviations from the plan text (intentional):
+- `runMultiHost` lives in `src/cli/multi-host.ts` (importable by unit tests), NOT inside `bin/oas`; `bin/oas` only calls it.
+- `validateHosts` is a separate exported function in `src/config/hosts.ts` that `validateConfig` calls (T1).
+- Fake ssh fixture is `makeFakeSsh(dir)` inside EXISTING `test/helpers/run-cli.ts` (not new `fake-ssh.ts`); `runCLI(args, timeoutMs, { env })` gained an optional env param. Plan File Structure line for `fake-ssh.ts` is superseded.
+
+### Items (file::symbol)
+
+#### T1 config + data model [U1] (RED extends: NEW `test/hosts-config.test.ts`; regression `test/config.test.ts`)
+- `src/config/types.ts::HostEntry {name, ssh, oas, enabled, timeout_s}` DONE (final). `Config.hosts?: HostEntry[]`, `Config.host_name?: string` DONE.
+- `src/core/types.ts::SessionSummary.host?: string`, `.stale?: boolean` DONE (final).
+- `src/config/hosts.ts::validateHosts(raw: unknown, hostName?: string): HostEntry[] | undefined` STUB. Behaviour (C9): undefined/empty list => undefined; defaults enabled true, timeout_s 120 (`DEFAULT_HOST_TIMEOUT_S`); throws error text containing `hosts[i]` for non-mapping, empty/missing name|ssh|oas, name `local` (`LOCAL_HOST_NAME`), name equal to `hostName`, duplicate name (name the duplicate), non-boolean enabled, non-positive timeout_s. `oas` required (G2).
+- WIRE (GREEN): `src/config/validate.ts::validateConfig` — read `raw.host_name` (non-empty string else error) and `raw.hosts`; return `{ agents: sorted, hosts?, host_name? }` at validate.ts:60; the early returns at :16 and :27 stay `{ agents: [] }` but the `agents === undefined` branch (:27) must still parse `hosts` (config with only `hosts:`). Absent hosts => key absent from result (`Config.hosts` undefined).
+- Tests (plan T1 step 1 list): parses defaults; duplicate; `local`; equals host_name; empty ssh; empty oas; absent => undefined.
+
+#### T2 host pull core [U1] [G1-G10] (RED: NEW `test/hosts-core.test.ts` using `makeFakeSsh` from `test/helpers/run-cli.ts`)
+All in `src/core/hosts.ts`, all STUB except constants and `hostMsg`:
+- Constants (final): `SSH_BASE_ARGS = ["-o","BatchMode=yes","-o","ConnectTimeout=5"]`, `LOCAL_ONLY_FLAG`, `NO_HOSTS_ENV="OAS_NO_HOSTS"`, `CACHE_FILE_MODE=0o600`, `CACHE_DIR_MODE=0o700`.
+- `hostMsg` (final strings, pin them in tests): `nonJson(n)` = `n: remote oas returned non-JSON output` [G5/C4]; `unreachable(n)` = `n: unreachable`; `timedOut(n,s)`; `warning(err)` = `host ` + err (stderr line for C4 is `host main2: remote oas returned non-JSON output`); `staleCache(n,ts)` = `host n: unreachable, showing cache from ts` [G8/D6]; `unknownHost(n, names)` = `unknown host "n"; configured hosts: a, b` [C12]; `idNotOnLocal(names)` = `id not on local; try --host a|b` [C10].
+- `shellQuote(arg): string` — POSIX `'…'` with `'` => `'\''`. Test (C1): `sh -c "echo " + shellQuote("'; touch /tmp/oas-x-<rand> #")` creates no file.
+- `buildRemoteCommand(host, sub, args): string[]` => `["ssh", ...SSH_BASE_ARGS, host.ssh, "<q(host.oas)> <q(sub..)> --local-only <q(args..)>"]` (C2, C8, G1, G2). Single remote command string (argv index 6).
+- `runRemote(host, sub, args, opts?): Promise<RemoteRun>` — `Bun.spawn`, `stdin:"ignore"`, `opts.sshBin ?? "ssh"`, kill after `host.timeout_s` (exitCode non-zero + stderr `hostMsg.timedOut`), never throws.
+- `defaultCacheDir()` => `$XDG_CACHE_HOME/oas/hosts` else `~/.cache/oas/hosts`; `readCache(name, dir?)` => `{rows, ts}|null`; `writeCache(name, rows, dir?)` file 0600 dir 0700, metadata rows only (C14, G10).
+- `pullHost(host, sub, args, opts?): Promise<HostResult>` — runRemote, parse stdout JSON array only (stderr surfaced only on failure); rows tagged `host: host.name`; success => writeCache; non-JSON => `{ok:false,error:hostMsg.nonJson}` (C4); exit!=0 with valid JSON => keep rows + warning (Review Focus 5; the warning must be produced: carry it via `HostResult` — GREEN may add optional field `warning?: string` to the ok:true variant, allowed contract extension, list it in the PR); down/timeout => `{ok:false,error,cache?}` using `readCache` (C3, C5, C6).
+- `pullHosts(hosts, sub, args, opts?)` — `Promise.all`-style parallel, order = input order, a slow host never delays others' completion (C3; test: 2 hosts, one `hang` with `timeout_s:1`).
+- `mergeRows(local, results, limit?)` — ok rows + local; failed host with cache => cache rows `stale:true` + `hostMsg.staleCache` warning; failed without cache => `hostMsg.warning(error)`; sort `updated_at` desc; `limit` undefined/0 = all; no dedupe (C7, C11, G3, G4); all-down-no-cache => local rows only (Review Focus 2).
+- `--limit` forwarded unchanged to each remote (caller passes it inside `args`) AND re-applied by `mergeRows` (C11; test asserts recorded ssh argv contains `--limit` `5`).
+- Call sites: none in existing code (new module). Existing test file to extend: none; NEW `test/hosts-core.test.ts` (plan File Structure).
+
+#### T3 CLI list/search fan-out [U1] (RED: NEW `test/hosts-cli.test.ts`, `test/hosts-format.test.ts`; regression: `test/cli-session-list-routing.test.ts`, `test/cli-list.test.ts`, `test/cli-gap10-list-format.test.ts`)
+In `src/cli/multi-host.ts` (STUBS): `versionString()`, `multiHostActive(config,{localOnly,env?})`, `selectHosts(config, hostOpt): HostSelection`, `runMultiHost(sub, args, config, opts?): Promise<MultiHostResult>`, `notOnLocalHint(config)`; types `MultiHostResult`, `HostSelection` final.
+- WIRE `bin/oas::handleSessionListSubcommand` (bin/oas:917) — after limit validation (:937) and before the `hasTimeFlags` split (:943): parse `--host` (string; note `parseArgs` turns numeric values into numbers and bare `--host` into `true` => error `--host requires a value`), `--local-only` (boolean; `parseArgs` swallows a following non-dash token as its value — pass flag last or normalize), env `OAS_NO_HOSTS`. When `multiHostActive` => `runMultiHost(["session","list"], argsMinusHostFlags, config, ...)`, write stdout/stderr, `process.exit(code)`; else existing path byte-identical (C13). `--host local` and `--local-only` must still run the local path (and `--local-only`/`--host` must be stripped from `parsed.options` before `handleSessionsCommand`/`handleListNewCommand` so unknown-flag handling is unchanged).
+- WIRE search: `bin/oas::handleSearchCommand` (bin/oas:504; reached from case `search` :891 and top-level :1083) same gate with sub `["session","search"]`. A3: search JSON rows share `SessionSummary` shape.
+- WIRE deprecated shims `list`/`recent`/`sessions` (bin/oas:1030-1047) already forward to `handleSessionListSubcommand`; no extra work.
+- WIRE `bin/oas::main` (:977): `--version`/`-v` before the `session` branch => print `versionString()` exit 0. Help text `showHelp` (bin/oas:685-770): add `--host <name|local|all>`, `--local-only`, `OAS_NO_HOSTS=1`.
+- WIRE `src/cli/formatters/json.ts::formatSessionsJson` (json.ts:83-92): add `host`, `stale` only when set (no key when undefined => C13 byte-identical). WIRE `src/cli/formatters/text.ts::formatSessionRow` (text.ts:51-66): when `session.host` set prefix `[host] ` (GREEN picks exact tag; pin in test) and suffix ` (stale)` when `stale`, applied BEFORE `truncateText`; no ANSI. Also `formatSessionRowSimple` (text.ts:363) used by search: same tag/suffix.
+- Local rows: self-spawn `process.execPath bin/oas <sub> <args> --local-only --format json` so list/search filters are reused; tag `host = config.host_name ?? os.hostname()`; remote rows are SessionSummary-shaped JSON from the other box (note `formatSessionsJson` omits `storage`; `mergeRows` must not require it).
+- Tests (plan T3 step 1 list) with `makeFakeSsh` on PATH + temp config via `OAS_CONFIG`-equivalent (see `loadConfig` bin/oas:66 search order: `oas.config.yaml` in cwd first, so tests use a temp cwd) — extend `runCLI(args, timeoutMs, {env})`; `runCLI` always uses `process.cwd()` as cwd, GREEN/RED may add a `cwd` option (additive).
+
+#### T4 read / detail --host [U1] (RED: NEW `test/hosts-read.test.ts`; regression `test/cli-read.test.ts`, `test/cli-detail.test.ts`)
+- `runRemoteSession(sub, args, config, hostName)` STUB in `src/cli/multi-host.ts`; passthrough stdout/stderr/exit code (D4), injection-safe id (C1, shellQuote), unknown host => exit 1 + `hostMsg.unknownHost` (C12).
+- WIRE `bin/oas::handleReadCommand` (bin/oas:445) before `createReadService` (:474) and `handleDetailCommand` (bin/oas:553) before `createDetailService` (:563): if `parsed.options["host"]` present and !== "local" => `runRemoteSession`, `process.exit(code)`. Strip `--host` from forwarded args (rebuild from `process.argv` slice or the original arg array; `handleSessionCommand` :843 holds `restArgs`, pass them down or reconstruct). Also top-level `read`/`detail` shims at bin/oas:1060-1076.
+- Local miss hint (C10): in `src/cli/read.ts:159` and `src/cli/detail.ts:61` (`Session not found: <id>`) the wiring in bin/oas appends `notOnLocalHint(config)` (when non-null) to stderr after the result, exit code stays 1; no hosts configured => unchanged text.
+
+#### T5 docs [U1] (RED: NEW `test/hosts-docs.test.ts`)
+- GREEN edits `README.md` (add `## Multi-machine` before `## Architecture`-level sections, README:185 `## Configuration` neighbour) containing tokens `hosts`, `--host`, `--local-only`, `OAS_NO_HOSTS` and the `oas:` absolute-path note; `oas.config.yaml` commented `hosts:` example. No scaffold work.
+
+#### T6 deploy script [U1-goal] (RED: NEW `test/hosts-deploy-script.test.ts` using `makeFakeSsh`)
+- `ops/deploy/oas-host.sh <ssh-host> [expected-sha]` STUB (exit 2, stderr `NOT_IMPLEMENTED: oas-multi-machine oas-host.sh`, executable). Behaviour per plan T6 (install via `scripts/install.sh` with `OAS_INSTALL_DIR=~/.oas OAS_BIN_DIR=~/.oas/bin`, print abs path, run `<abs>/oas --version`, non-zero on sha mismatch; default expected-sha `git rev-parse --short origin/main`). T7 (live deploy) is owned by the lead, not by GREEN.
+
+### Existing test files RED must extend (additive only)
+- `test/helpers/run-cli.ts` (fixture `makeFakeSsh` + `runCLI` env param already added; RED may add a `cwd` option).
+- Regression files named per task above must stay green; new files are the plan's `test/hosts-*.test.ts`.
+
+### Existing call sites that scaffold did NOT wire (GREEN wires; stubs would break nothing today because nothing calls them)
+`src/config/validate.ts:16,27,60`; `bin/oas:445,504,553,685,917,977,1030-1083`; `src/cli/formatters/json.ts:83`; `src/cli/formatters/text.ts:51,363`.

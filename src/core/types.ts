@@ -14,6 +14,10 @@ export interface SessionSummary {
   storage: SessionStorageKind;
   /** Present when this session was forked from a parent session. */
   parentSessionId?: string;
+  /** Machine name; set ONLY on multi-host output (oas-multi-machine). */
+  host?: string;
+  /** True when the row came from the per-host cache because the host was down. */
+  stale?: boolean;
 }
 
 export interface SessionCloneMetadata {
