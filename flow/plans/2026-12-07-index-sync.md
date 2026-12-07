@@ -26,6 +26,8 @@ Cite key: [U1] "make oas to have the multiple machine feat (like atuin)". [U2] "
 - `syncHost` never trusts `pullHost`'s ok: after the pull it re-reads the replica with `readReplica` and requires `ts` >= sync start; else `ok:false`, line `host <host>: replica not written, sync failed` (no `synced` line). Unreachable with no prior replica: line `host <host>: unreachable, no replica yet`, `ok:false`. `oas sync` exits 1 if any host `ok:false` [U2]
 - Replica path accepts `--agent --alias --q --text --last --since --until --limit --host --format`; rejects `--roots-only --sub-only --children-of` (replica rows carry no parent id) [U2]
 - Size/split: ~1.5-2 days; NO SPLIT: T1-T8 share `SessionSummary` and `bin/oas`, one lane keeps one writer on both. Serial order T1..T8. RED tests (Step 1 of each task) commit before the GREEN step in the same task [U1-goal]
+- Hosts config source: `~/.config/oas/config.yaml` (loaded by `bin/oas::loadConfig`, README Multi-machine schema). Deploy provisions it with `ops/deploy/oas-hosts-config.sh`: idempotent managed block `# oas-hosts begin` .. `# oas-hosts end` holding `hosts:` with the peer; if a `hosts:` key already exists OUTSIDE the block the script leaves the file untouched and exits 0 (existing config wins); other keys kept; file mode 0600, dir 0700 [U1-goal] [U2]
+- Every `pullHost` failure (ssh 255, remote exit 127, non-JSON output, timeout 124) uses ONE sync line text: `host <host>: unreachable, replica from <ts> kept` or `host <host>: unreachable, no replica yet`; `unreachable` here means "pull failed", detail goes to stderr from `pullHost` unchanged [U2]
 - `OAS_NO_HOSTS=1` and `--local-only` still ignore `hosts:` (no replica rows) [U1]
 - No new dependency, no server, no daemon, no stored credential [U2]
 - Repo rules: tests `bun test`; RED tests committed first; never touch `~/.local/bin/oas` or the main2 checkout [U1-goal]
@@ -58,6 +60,7 @@ Binary checks, user-observable [U2] [U1-goal]:
 - [ ] D14: the installed cron line, run under `env -i HOME=$HOME /bin/sh -c '<line command>'` on main4 AND main2, exits 0 and refreshes `index/<host>.json` `ts` (proves cron PATH finds bun); on a box with no `~/.cache/oas`, the schedule script creates it mode 700 first [G5] [U2]
 - [ ] D13: first `oas sync` with an empty snippet cache finishes under 120 s and a second run completes the rest; `snippets.json` mode 600 [U2]
 - [ ] D15: with main2 ssh blocked and `index/main2.json` absent, `oas sync` prints `host main2: unreachable, no replica yet` and exits 1; with the replica dir read-only it prints `host main2: replica not written, sync failed` and exits 1 [U2]
+- [ ] D16: after `ops/deploy/oas-host.sh main2` run twice, `~/.config/oas/config.yaml` on main4 AND main2 each contain exactly one `# oas-hosts begin` block with the peer host; `oas sync` there does NOT print `no hosts configured` [U1-goal] [U2]
 - [ ] D11: Slack thread 1796628150.324099 has a progress post with D2/D3/D4/D5 results, posted only after verifier PASS + merge + deploy [U1-goal]
 
 ## User stories
@@ -65,7 +68,7 @@ Binary checks, user-observable [U2] [U1-goal]:
 - S2: As a user, I run (or the schedule runs) `oas sync` so every box holds a small searchable index of the others, so search works while a box is off. [U2] → D2, D7
 - S3: As a user, I open a search hit whose body lives on another box, and oas tells me plainly when that box is unreachable instead of faking a copy, so I know to wait. [U2] → D5
 - S4: As a user, I see how old each remote row is, so I do not mistake a stale row for live data. [U2] [G3] → D4
-- S5: As an operator, I deploy once and both boxes sync on a schedule without duplicate entries. [U1-goal] [G5] → D7, D9
+- S5: As an operator, I deploy once and both boxes know each other as hosts and sync on a schedule without duplicate entries. [U1-goal] [G5] → D7, D9, D16
 - S6: As an operator, I need `--fresh` live results when I distrust the index. [G6] → D6
 
 ## Cases
@@ -93,6 +96,9 @@ Worst first; each maps to a DoD check [U2]:
 | C20 | Host unreachable, no prior replica | line `host X: unreachable, no replica yet`, ok:false, sync exit 1 | T3 | D15 |
 | C21 | pullHost ok but replica file not written (write failure swallowed) | line `host X: replica not written, sync failed`, no `synced` line, exit 1 | T3 | D15 |
 | C22 | First sync capped at 200 snippets | newest `updated_at` rows get snippets first | T2 | D13 |
+| C23 | Box has no hosts config (main4 has no `~/.config/oas`; main2 has none under `hosts:`) | deploy writes managed `hosts:` block, 0600, dir 0700; sync no longer prints `no hosts configured` | T7 | D16 |
+| C24 | Config already has own `hosts:` outside the block, or deploy runs twice | file untouched / exactly one block | T7 | D16 |
+| C25 | Pull fails with remote exit 127, non-JSON stdout, or timeout 124 | same `unreachable ...` sync line as 255, ok:false, exit 1 | T3 | D15 |
 | C19 | Fresh box, no `~/.cache/oas` | schedule script creates dir 0700 before install, flock can create lock | T7 | D14 |
 
 ## UI plan
@@ -101,6 +107,7 @@ None, CLI only (text/json output). User-visible strings are final text, pinned i
 |---|---|---|
 | sync ok line | `<host>: synced <N> rows in <X>s` | index of that box refreshed |
 | sync fail line | `host <host>: unreachable, replica from <ts> kept` | box down, old index stays |
+| sync fail (any pull error: 255, 127, bad JSON, 124) | same two lines, detail on stderr | pull failed |
 | sync fail, no replica | `host <host>: unreachable, no replica yet` | box down and never indexed |
 | sync write fail | `host <host>: replica not written, sync failed` | index file could not be saved |
 | sync no hosts | `no hosts configured` | nothing to sync |
@@ -123,7 +130,7 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 | T7 | [Q3] schedule | `ops/deploy/oas-host.sh`, `test/hosts-deploy-script.test.ts` + `makeFakeSsh` | EXTEND + ADD `ops/deploy/oas-sync-schedule.sh` | same fake-ssh test harness |
 
 ## File Structure
-- Create `src/core/snippet.ts` (redact + build + per-id snippet cache), `src/core/index-sync.ts` (sync, replica read, filter, age text), `ops/deploy/oas-sync-schedule.sh`
+- Create `src/core/snippet.ts` (redact + build + per-id snippet cache), `src/core/index-sync.ts` (sync, replica read, filter, age text), `ops/deploy/oas-sync-schedule.sh`, `ops/deploy/oas-hosts-config.sh`
 - Modify `src/core/types.ts` (row fields), `src/core/hosts.ts` (messages), `src/cli/multi-host.ts`, `bin/oas`, `ops/deploy/oas-host.sh`, `README.md`
 - Tests: `test/index-snippet.test.ts`, `test/index-sync.test.ts`, `test/index-list.test.ts`, `test/index-deploy.test.ts`
 
@@ -155,7 +162,7 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 **Interfaces:**
 - Consumes: `pullHost(host, sub, args, {cacheDir, sshBin})`, `readCache(name, dir)`; `readReplica` (defined in T4, same file: implement it in T3 and T4 only adds filters)
 - Produces: `defaultReplicaDir(): string` (`~/.cache/oas/index`, honours XDG_CACHE_HOME); `syncHost(host: HostEntry, opts?: PullOpts): Promise<{host: string; ok: boolean; line: string; rows?: number}>`; `syncHosts(hosts: HostEntry[], opts?: PullOpts): Promise<SyncResult[]>`
-- [ ] **Step 1: Failing tests** with the existing `makeFakeSsh`: `syncHost writes <dir>/main2.json mode 0600 with ts + rows incl snippet`, `line === "main2: synced 2 rows in <n>s"`, `unreachable keeps old file and line "host main2: unreachable, replica from <ts> kept"`, `unreachable with no prior file: ok false, line "host main2: unreachable, no replica yet", no file created`, `replica dir read-only (pullHost cache write fails): ok false, line "host main2: replica not written, sync failed", line lacks "synced"`, `remote that ignores --with-snippet (rows without snippet key) stores rows and line ends with "update oas there for text search; synced titles only"`, `rows with snippet key (even "") give no warning`, `concurrent reader loop never sees invalid JSON while syncHost rewrites`, `ssh args carry --local-only --with-snippet`
+- [ ] **Step 1: Failing tests** with the existing `makeFakeSsh`: `syncHost writes <dir>/main2.json mode 0600 with ts + rows incl snippet`, `line === "main2: synced 2 rows in <n>s"`, `unreachable keeps old file and line "host main2: unreachable, replica from <ts> kept"`, `unreachable with no prior file: ok false, line "host main2: unreachable, no replica yet", no file created`, `replica dir read-only (pullHost cache write fails): ok false, line "host main2: replica not written, sync failed", line lacks "synced"`, `remote that ignores --with-snippet (rows without snippet key) stores rows and line ends with "update oas there for text search; synced titles only"`, `rows with snippet key (even "") give no warning`, `concurrent reader loop never sees invalid JSON while syncHost rewrites`, `ssh args carry --local-only --with-snippet`, `remote exit 127 / non-JSON stdout / exit 124 each give the same "host main2: unreachable, ..." line (with and without prior replica), ok false`
 - [ ] **Step 2: Run** → FAIL
 - [ ] **Step 3: Implement** `syncHost` = `pullHost(host, ["session","list"], ["--format","json","--limit","0","--with-snippet"], {cacheDir: replicaDir})`; after pullHost, call `readReplica(host.name, dir)`; null or `ts` older than the sync start -> return the `replica not written` result; else, if rows exist and none has a `snippet` key, append the `noSnippetSupport` warning to `line` (no retry: old oas exits 0); reuse `writeCache` atomic rename
 - [ ] **Step 4: Run** → PASS
@@ -189,28 +196,30 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 - [ ] **Step 4: Run** → PASS
 - [ ] **Step 5: Commit** `feat(index-sync): plain message when a body host is unreachable`
 
-### Task 7: Scheduled sync in deploy [U2] [G5] [U1-goal]
-**Files:** Create `ops/deploy/oas-sync-schedule.sh`; Modify `ops/deploy/oas-host.sh` (call it for the remote after the sha check, and for local); Test `test/index-deploy.test.ts`
+### Task 7: Hosts config + scheduled sync in deploy [U2] [G5] [U1-goal]
+**Files:** Create `ops/deploy/oas-sync-schedule.sh`, `ops/deploy/oas-hosts-config.sh`; Modify `ops/deploy/oas-host.sh` (call both for the remote after the sha check, and for local); Test `test/index-deploy.test.ts`
 **Interfaces:**
+- Produces: `oas-hosts-config.sh [--ssh DEST] --peer NAME --peer-ssh DEST --peer-oas ABS` (no `--ssh` = local `~/.config/oas/config.yaml`; with `--ssh` = same edit via ssh BatchMode). Steps: `mkdir -p -m 0700 ~/.config/oas`; if a `hosts:` line exists outside the managed block, print `hosts: already configured, left untouched`, exit 0; else replace the `# oas-hosts begin..end` block (or append it) with `hosts:` + one entry (`name`, `ssh`, `oas`, `enabled: true`, `timeout_s: 120`); `chmod 0600`. `oas-host.sh main2` calls it for main4 (peer main2) and via ssh for main2 (peer main4; main4 ssh alias + abs oas path come from env `OAS_PEER_SSH_MAIN4` / `OAS_PEER_OAS_MAIN4`, fail loud if unset)
 - Produces: `oas-sync-schedule.sh [ssh-host]` (no arg = local) first `mkdir -p -m 0700 $HOME/.cache/oas` (local, or via ssh for the remote form), resolves abs `oas` and abs `bun` (`command -v`, fail loud if missing), then installs `*/10 * * * * PATH=<bun dir>:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock <abs oas> sync >>$HOME/.cache/oas/sync.log 2>&1 # oas-sync` replacing any line containing `# oas-sync`
-- [ ] **Step 1: Failing tests** (PATH shims for `crontab` + `ssh`): `installs one marker line`, `run twice → exactly one line`, `existing unrelated cron lines preserved`, `installed line contains flock -n -E 0 and the lock path`, `installed line sets PATH containing the bun dir`, `installed line does not redirect to /dev/null`, `second process started while the first holds the lock exits 0 (via -E 0, not 1) without running sync`, `fresh HOME without .cache/oas: script creates dir mode 0700 before crontab install`, `installed line run under env -i with shim bun on the line's PATH only → sync runs (exit 0)`, `missing bun → script exits 1 with message, no crontab change`, `remote form runs crontab via ssh with BatchMode`, `oas-host.sh invokes the schedule script for remote and local`
+- [ ] **Step 1: Failing tests** (PATH shims for `crontab` + `ssh`): hosts config: `fresh HOME gets config.yaml mode 0600, dir 0700, one begin/end block with the peer`, `run twice -> exactly one block`, `existing unrelated keys (host_name) preserved`, `existing hosts: outside the block -> file byte-identical, message printed, exit 0`, `loadConfigFromFile parses hosts[0].name/ssh/oas`, `oas sync with that config does not print "no hosts configured"`, `missing --peer-oas -> exit 1, no file written`; schedule: `installs one marker line`, `run twice → exactly one line`, `existing unrelated cron lines preserved`, `installed line contains flock -n -E 0 and the lock path`, `installed line sets PATH containing the bun dir`, `installed line does not redirect to /dev/null`, `second process started while the first holds the lock exits 0 (via -E 0, not 1) without running sync`, `fresh HOME without .cache/oas: script creates dir mode 0700 before crontab install`, `installed line run under env -i with shim bun on the line's PATH only → sync runs (exit 0)`, `missing bun → script exits 1 with message, no crontab change`, `remote form runs crontab via ssh with BatchMode`, `oas-host.sh invokes the schedule script and the hosts-config script for remote and local`
 - [ ] **Step 2: Run** → FAIL
-- [ ] **Step 3: Implement** `crontab -l 2>/dev/null | grep -v '# oas-sync' ; echo line` piped to `crontab -`
+- [ ] **Step 3: Implement** both scripts (hosts-config first, so sync has hosts before the first cron run); `crontab -l 2>/dev/null | grep -v '# oas-sync' ; echo line` piped to `crontab -`
 - [ ] **Step 4: Run** `bun test test/index-deploy.test.ts test/hosts-deploy-script.test.ts` → PASS
-- [ ] **Step 5: Commit** `feat(index-sync): idempotent sync schedule in deploy`
+- [ ] **Step 5: Commit** `feat(index-sync): idempotent hosts config + sync schedule in deploy`
 
 ### Task 8: Docs, merge, deploy, live proof [U1-goal]
 **Files:** Modify `README.md` (index-sync section: `oas sync`, `--fresh`, schedule, body-not-synced), `CHANGELOG.md`; Test `test/hosts-docs.test.ts` (new asserts: README mentions `oas sync`, `--fresh`, `# oas-sync`)
 - [ ] **Step 1: Failing docs assertions** → run → FAIL
 - [ ] **Step 2: Write README + CHANGELOG** → run docs test → PASS
 - [ ] **Step 3: Full suite** `bun test` → exit 0 (D1); commit `docs(index-sync): README + changelog`
-- [ ] **Step 4: After verifier PASS + merge to main:** `ops/deploy/oas-host.sh main2` (twice, D7), run `oas sync` on main4, collect D2 to D9 outputs into `flow/` proof note
+- [ ] **Step 4: After verifier PASS + merge to main:** `ops/deploy/oas-host.sh main2` (twice, D7, D16), run `oas sync` on main4, collect D2 to D9 + D16 outputs into `flow/` proof note
 - [ ] **Step 5: Post D2/D3/D4/D5 results to Slack thread 1796628150.324099** (D11)
 
 ## Self-review
 - Spec coverage: Q1 T1; Q2 T2+T3; Q3 T4+T5+T7; Q4 T6; G1 T3; G2 T1; G3 T4; G4 T3; G5 T7; G6 T4; G7 T4 (added: v1 live pull would overwrite a full replica with a partial list, so replica gets its own dir; deviates from design Q2 "existing cache file" wording).
 - Types: `SessionSummary.snippet/synced_at` defined T1, used T2-T4; `defaultReplicaDir` T3 used T4/T5.
 - Embeddings excluded per [Q1]; no UI.
+- Round-4 closure: R4-F1 T7 `oas-hosts-config.sh` provisions `hosts:` on main4 and main2 (source `~/.config/oas/config.yaml` via `loadConfig`), idempotent, tests, C23/C24/D16/S5; R4-F2 Global Constraint + UI row + T3 test + C25 pin one `unreachable` text for all pull failures. Cite-strip: all cite [U1-goal]/[U2].
 - Round-3 closure: R3-F1 T3 syncHost re-reads replica via readReplica, `replica not written` line + test, C21/D15; R3-F2 T3/T5 `unreachable, no replica yet` line + tests + exit 1, C20/D15, UI rows; R3-F3 T2 newest-`updated_at`-first cap order + test, C22. Cite-strip: all cite [U2].
 - Round-2 closure: R2-F1 T7 PATH in cron line + abs bun + log file, C18/D14 env -i test; R2-F2 T7 `flock -n -E 0` (test matches), mkdir -p 0700 in schedule script, C19/D14. UI plan heading tidied. Cite-strip: all cite [U2]/[G5].
 - Round-1 closure: R1-F1 T3 warn-on-missing-key; R1-F2 T2 cap + per-batch save, C16/D13; R1-F3 T4 apply time flags, reject parent flags, C14/C15/D12; R1-F4 T2 atomic 0600 + T7 flock, C17; R1-F5 Global Constraints size/split + NO SPLIT line; R1-F6 UI copy rewritten. Cite-strip: every added item cites [U2] or [G1]/[U1-goal]; nothing uncited added.
