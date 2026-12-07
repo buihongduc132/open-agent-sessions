@@ -14,26 +14,36 @@ export interface StatsRuntime {
   registry: AdapterRegistry;
 }
 
-/** Same search order as `bin/oas`; throws on an unreadable config instead of exiting. */
-export function loadStatsRuntime(cwd: string = process.cwd()): StatsRuntime {
-  const paths = [
-    join(cwd, "oas.config.yaml"),
-    join(cwd, "oas.config.yml"),
-    join(homedir(), ".config", "oas", "config.yaml"),
-    join(homedir(), ".config", "oas", "config.yml"),
-  ];
+/**
+ * Same search order as `bin/oas`; throws on an unreadable config instead of exiting.
+ * A cwd config without `hosts:` takes `hosts`/`host_name` from the home config: the managed
+ * `# oas-hosts` block (ops/deploy/oas-hosts-config.sh) stays the one source of the hosts list,
+ * while the cwd config keeps owning agents (the dashboard runs with cwd = repo).
+ */
+export function loadStatsRuntime(cwd: string = process.cwd(), home: string = homedir()): StatsRuntime {
+  const cwdPaths = [join(cwd, "oas.config.yaml"), join(cwd, "oas.config.yml")];
+  const homePaths = [join(home, ".config", "oas", "config.yaml"), join(home, ".config", "oas", "config.yml")];
+  const cwdPath = cwdPaths.find((p) => existsSync(p));
+  const homePath = homePaths.find((p) => existsSync(p));
   let config: Config = { agents: [{ agent: "opencode", alias: "default", enabled: true, storage: { mode: "auto" } }] as Config["agents"] };
-  for (const path of paths) {
-    if (!existsSync(path)) continue;
-    try {
-      config = loadConfigFromFile(path);
-    } catch (error) {
-      throw new Error(`Failed to load config from ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  const path = cwdPath ?? homePath;
+  if (path) config = loadOrThrow(path);
+  if (cwdPath && homePath && config.hosts === undefined) {
+    const homeConfig = loadOrThrow(homePath);
+    if (homeConfig.hosts !== undefined) {
+      config = { ...config, hosts: homeConfig.hosts, host_name: config.host_name ?? homeConfig.host_name };
     }
-    break;
   }
-  config = withDefaultClaude(config);
+  config = withDefaultClaude(config, home);
   return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
+}
+
+function loadOrThrow(path: string): Config {
+  try {
+    return loadConfigFromFile(path);
+  } catch (error) {
+    throw new Error(`Failed to load config from ${path}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** Default Claude stores (plan T7, D11): alias -> config dir under the home dir. */
