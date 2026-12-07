@@ -8,6 +8,8 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Config, HostEntry } from "../config/types";
 import type { SessionSummary } from "../core/types";
+import type { PullOpts } from "../core/hosts";
+import type { ReplicaQuery } from "../core/index-sync";
 import {
   hostMsg,
   mergeRows,
@@ -22,6 +24,19 @@ export interface MultiHostResult {
   stdout: string;
   stderr: string;
   exitCode: number;
+}
+
+/** Options of runMultiHost (oas-index-sync adds fresh/filter/replicaDir). */
+export interface RunMultiHostOpts {
+  host?: string;
+  format?: "text" | "json";
+  limit?: number;
+  /** true = v1 live ssh fan-out, unchanged. false/unset = TARGET replica path (scaffold still runs v1; GREEN switches): local rows + replica rows, ZERO ssh [Q3] [G6]. */
+  fresh?: boolean;
+  /** Replica-path filter (bin/oas converts --q/--text/--agent/--alias/--last/--since/--until). Ignored when fresh. */
+  filter?: ReplicaQuery;
+  /** Replica dir override for tests. Default defaultReplicaDir(). */
+  replicaDir?: string;
 }
 
 export interface HostSelection {
@@ -151,7 +166,7 @@ export async function runMultiHost(
   sub: string[],
   args: string[],
   config: Config,
-  opts?: { host?: string; format?: "text" | "json"; limit?: number },
+  opts?: RunMultiHostOpts,
 ): Promise<MultiHostResult> {
   let selection: HostSelection;
   try {
@@ -193,6 +208,19 @@ export async function runMultiHost(
         .join("\n") + "\n";
   }
   return { stdout, stderr, exitCode: 0 };
+}
+
+/**
+ * `oas sync [--host NAME]`: selectHosts (hosts only, never local) + syncHosts; stdout = one `line` per host
+ * (hostMsg.noHosts() when no enabled host, exit 0); exit 1 when any result ok:false; unknown host exit 1.
+ * oas-index-sync T5 shell, GREEN implements.
+ */
+export async function runSync(
+  _config: Config,
+  _opts?: { host?: string },
+  _pull?: PullOpts,
+): Promise<MultiHostResult> {
+  throw new Error("NOT_IMPLEMENTED: oas-index-sync runSync");
 }
 
 /**

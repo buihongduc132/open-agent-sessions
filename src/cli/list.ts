@@ -29,6 +29,11 @@ export type ListOptions = {
   full?: boolean;
   showAlias?: boolean;
   format?: "text" | "json";
+  /**
+   * oas-index-sync: runs ONCE on the final rows (after roots/sub/children filters, before formatting)
+   * and returns the rows to print (e.g. with `snippet` attached). Unset = rows untouched.
+   */
+  decorate?: (rows: SessionSummary[]) => Promise<SessionSummary[]>;
   list: ListService;
 } & ConfigOptions;
 

@@ -52,7 +52,7 @@ export async function runCLI(
 
 /**
  * Fixture (oas-multi-machine): writes an executable `ssh` shim into `dir` for PATH injection.
- * Behaviour via env: FAKE_SSH_MODE=ok|hang|garbage|exit1|down (per-host override FAKE_SSH_MODE_<host with - as _>),
+ * Behaviour via env: FAKE_SSH_MODE=ok|hang|garbage|exit1|exit127|down (per-host override FAKE_SSH_MODE_<host with - as _>),
  * stdout body from file FAKE_SSH_STDOUT_FILE (per-host FAKE_SSH_STDOUT_FILE_<host>).
  * Every call appends its argv (one arg per line, then a line "--END--") to FAKE_SSH_LOG.
  * Target host = 5th argv (after the 4 base -o args). Returns the dir to prepend to PATH.
@@ -69,6 +69,7 @@ case "$mode" in
   hang) sleep 300 ;;
   garbage) echo "warning: not json"; exit 0 ;;
   exit1) [ -n "$file" ] && cat "$file"; echo "remote failure" >&2; exit 1 ;;
+  exit127) echo "bash: oas: command not found" >&2; exit 127 ;;
   down) echo "ssh: Could not resolve hostname $target" >&2; exit 255 ;;
 esac
 `;

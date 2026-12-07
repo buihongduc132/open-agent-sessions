@@ -239,3 +239,76 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 | 7 | 09935df | R6-F1 closed (suffix after `truncateText` in `formatSessionRow`; `formatSessionRowSimple` has no truncation, so suffix order moot there); 0 new | 0 block/should; 1 nit (R7-N1 T3 Consumes says `readReplica` defined in T4 Produces but T3 Step 3 implements it; ownership = T3, harmless) | 0 | PASS | PASS | verifier-subagent (no session id) EXIT |
 
 Round 1 findings R1-F1..R1-F6 closed in body (see Self-review "Round-1 closure").
+
+## SCAFFOLD CONTRACT (lock gate; ONLY shared brief for RED and GREEN)
+
+Scaffold owner wrote 100% of the seam surface below. Stub body = `throw new Error('NOT_IMPLEMENTED: oas-index-sync <name>')` (shell scripts: stderr `NOT_IMPLEMENTED: oas-index-sync <name>`, exit 70). No DB, no route, no FE in this plan (CLI only): the seam = types, message strings, module signatures, bin flags. Rules: RED edits tests only (never `src/`, `bin/`, `ops/`); GREEN edits non-test files only (never RED tests); contract gap -> STOP + report to lead (no guessing). Line numbers below are at lock SHA.
+
+### S0. Already final in scaffold (do not change; GREEN uses as is)
+| file::symbol | final shape | cite |
+|---|---|---|
+| `src/core/types.ts::SessionSummary` | + `snippet?: string`, `synced_at?: string` | T1 [U2] |
+| `src/core/hosts.ts::hostMsg.synced(name, rows, seconds)` | `<name>: synced <rows> rows in <seconds>s` | T3 [U2] |
+| `hostMsg.syncFailed(name, ts)` | `host <name>: unreachable, replica from <ts> kept` | T3 C6/C25 |
+| `hostMsg.noReplicaYet(name)` | `host <name>: unreachable, no replica yet` | T3 C20 |
+| `hostMsg.notWritten(name)` | `host <name>: replica not written, sync failed` | T3 C21 |
+| `hostMsg.noSnippetSupport(name)` | `host <name>: update oas there for text search; synced titles only` | T3 [G4] |
+| `hostMsg.notSynced(name)` | `host <name>: not synced yet, run oas sync` | T4 C4 |
+| `hostMsg.replicaNeedsLive(flag)` | `<flag> needs live data, add --fresh` (`flag` WITH leading `--`) | T4 C15 |
+| `hostMsg.bodyNotSynced(host)` | `session body lives on <host>, not synced (host unreachable)` | T6 C7 |
+| `hostMsg.noHosts()` | `no hosts configured` | T5 |
+| `src/cli/list.ts::ListOptions.decorate?` | `(rows: SessionSummary[]) => Promise<SessionSummary[]>` (type only; NOT yet called) | T2 |
+| `src/cli/formatters/text.ts::formatSessionRowSimple` | param type gains `synced_at?: string` (type only) | T4 |
+| `bin/oas` `BOOLEAN_FLAGS` | + `with-snippet`, `fresh` | T2/T4 |
+| `bin/oas` main() `command === "sync"` (line 1168) | parses `--host`, calls `runSync(loadConfig(), {host})`, writes stdout/stderr, exits with `exitCode` | T5 |
+| `test/helpers/run-cli.ts::makeFakeSsh` | + mode `exit127` (stderr `bash: oas: command not found`, exit 127). Timeout 124 = mode `hang` + small `timeout_s`; non-JSON = `garbage` | T3 C25 |
+| `ops/deploy/oas-sync-schedule.sh`, `ops/deploy/oas-hosts-config.sh` | executable shells, exit 70 NOT_IMPLEMENTED | T7 |
+
+### S1. `src/core/snippet.ts` (T1 [U2] [G2], T2 [U2] [G4])
+- `SNIPPET_MAX = 500`, `SNIPPET_CAP = 200`, `SNIPPET_BATCH = 8`, `SNIPPET_FILE_MODE = 0o600`, `SNIPPET_DIR_MODE = 0o700` (final values).
+- `defaultSnippetCachePath(): string` = `<XDG_CACHE_HOME|~/.cache>/oas/snippets.json` (implemented).
+- `redactSecrets(text: string): string` (STUB). Replaces `ghp_`+36, `sk-...`, `xox[bp]-...`, `Bearer <token>`, `AKIA...` tokens with a placeholder (GREEN picks `[REDACTED]`; RED asserts only absence of the secret + non-secret text unchanged). One regex-list constant. Tests: T1 names in plan.
+- `buildSnippet(messages: SessionMessage[]): string` (STUB). First user text + last assistant text, text parts only (`part.type === "text"`; skip tool/reasoning), passed through `redactSecrets`, length <= 500; `""` when no user text.
+- `attachSnippets(rows, load, cachePath, opts?: {cap?: number}): Promise<SessionSummary[]>` (STUB). Behavior = plan T2 Interfaces: key `agent:alias:id:updated_at`; cache hit -> no `load`; new rows sorted `updated_at` desc then cap (default `SNIPPET_CAP`); rows over cap or whose `load` throws/rejects get `snippet: ""`; batches of 8 concurrent loads, atomic save (temp + rename, file 0600, dir 0700, no temp left) after EVERY batch; saved cache keeps only keys of current `rows`; returns rows in INPUT order; two concurrent calls leave valid JSON.
+- GREEN call sites: `bin/oas:642 handleListNewCommand` -> when `parsed.options["with-snippet"] === true` pass `decorate: (rows) => attachSnippets(rows, (r) => <adapter getSessionDetail(r.id, {}) messages via createDetailService(config) (bin/oas:255-267), agent/alias from the row>, defaultSnippetCachePath())` to `runListCommand`. Wire in the LOCAL list path only (time-flag path `handleSessionsCommand` stays untouched; sync never sends time flags). `src/cli/list.ts::runListCommand`: after the roots/sub/children filters and BEFORE the empty-check/formatting (line ~96-118) call `options.decorate` once on `sessions`; unset = untouched. `src/cli/formatters/json.ts::formatSessionsJson` (line 83): add `...(session.snippet !== undefined ? { snippet: session.snippet } : {})` and same for `synced_at`; unset = byte-identical to v1.
+- RED extends/creates: NEW `test/index-snippet.test.ts` (T1), NEW `test/index-list.test.ts` + NEW `test/formatters-snippet.test.ts` (T2, T4 formatter cases). EXISTING `test/formatters/json.test.ts` must stay green unchanged.
+
+### S2. `src/core/index-sync.ts` (T3 [U2] [G1] [G4], T4 [U2] [G3] [G6] [G7])
+- `REPLICA_UNSUPPORTED_FLAGS = ["roots-only","sub-only","children-of"] as const` (final).
+- `interface SyncResult {host: string; ok: boolean; line: string; rows?: number}` (final). `line` = exact stdout for the host; may hold 2 lines joined by `\n` (no trailing `\n`).
+- `interface ReplicaQuery {q?, text?, agent?, alias?: string; sinceMs?, untilMs?: number}` (final).
+- `defaultReplicaDir(): string` = `<XDG_CACHE_HOME|~/.cache>/oas/index` (implemented).
+- `readReplica(host: string, dir?: string): {rows: SessionSummary[]; ts: string} | null` (STUB, T3 owns). Same file shape as `readCache`: `{ts, rows}`; file name `<host sanitized like cachePath>.json` (writeCache naming). null when absent/invalid. Rows returned as stored (host set; no `synced_at` stored).
+- `filterReplicaRows(rows, query: ReplicaQuery): SessionSummary[]` (STUB). `q`/`text`: case-insensitive substring over id, title, agent, alias, snippet (missing snippet = `""`); regex chars literal; `agent`/`alias` exact; `sinceMs/untilMs` inclusive on `Date.parse(updated_at)`; order preserved.
+- `replicaUnsupportedFlag(options: Record<string, unknown>): string | null` (STUB). `options` = parsed-options keys without dashes; returns `"--roots-only"` etc. (first present in `REPLICA_UNSUPPORTED_FLAGS` order, key present and not `undefined`/`false`) else null.
+- `ageText(ts: string, now?: number): string` (STUB). `<1h` -> `<N>m`, `<24h` -> `<N>h`, else `<N>d`; floored; negative age -> `0m`.
+- `syncHost(host: HostEntry, opts?: PullOpts): Promise<SyncResult>` (STUB). Algorithm = plan T3 Step 3: `start = Date.now()`; `pullHost(host, ["session","list"], ["--format","json","--limit","0","--with-snippet"], {...opts, cacheDir: opts?.cacheDir ?? defaultReplicaDir()})`; pull `ok:false` -> `cache` present ? `{ok:false, line: hostMsg.syncFailed(name, cache.ts)}` : `{ok:false, line: hostMsg.noReplicaYet(name)}` (identical for 255/127/non-JSON/124); pull ok -> `readReplica(name, dir)`; null or `Date.parse(ts) < start` -> `{ok:false, line: hostMsg.notWritten(name)}` (no `synced` text); else rows >0 and none has own `snippet` key -> `line = synced + "\n" + hostMsg.noSnippetSupport(name)`; ok true, `rows` = count, `seconds` = elapsed rounded to 1 decimal. Never throws; detail goes to stderr from `pullHost`/`runRemote` unchanged.
+- `syncHosts(hosts, opts?): Promise<SyncResult[]>` (STUB). `Promise.all` order-preserving, each wrapped so a throw becomes `{ok:false, line: hostMsg.notWritten(name)}`.
+- GREEN call sites: `src/cli/multi-host.ts::runSync` (line ~213, STUB, T5) = `selectHosts(config, opts.host)` (unknown host -> exit 1, stderr `hostMsg.unknownHost`, same as runMultiHost), `hosts` empty -> stdout `hostMsg.noHosts()+"\n"` exit 0 (when `--host local` also hosts empty), else `syncHosts` -> stdout = lines joined `\n` + `\n`, exit 1 if any `ok:false` else 0. Never includes local rows.
+- RED creates NEW `test/index-sync.test.ts` (T3, T5). Uses existing `setupMultiHost` + `makeFakeSsh` (+ `exit127`) + `hostRow(id, ts, {snippet})`.
+
+### S3. List/search read from replica (T4) `src/cli/multi-host.ts::runMultiHost` (line ~164)
+- `RunMultiHostOpts` (final, exported): `{host?, format?, limit?, fresh?: boolean, filter?: ReplicaQuery, replicaDir?: string}`; `runMultiHost(sub, args, config, opts?: RunMultiHostOpts)` (signature final; body still v1).
+- GREEN behavior: `opts.fresh === true` -> current body UNCHANGED (v1 live pull, writes the v1 cache dir, never touches the replica dir). Else: reject first present `replicaUnsupportedFlag` (derive from `args` tokens `--roots-only|--sub-only|--children-of`) -> exit 1, stderr `hostMsg.replicaNeedsLive(flag)+"\n"`, stdout empty; local rows via `localRows` (existing, unchanged; `--fresh`/`--with-snippet` must be stripped from the args forwarded to the local spawn only if they break it: they do not, they are BOOLEAN_FLAGS); per selected host `readReplica(host.name, opts.replicaDir ?? defaultReplicaDir())` -> `filterReplicaRows(rows, opts.filter ?? {})` -> rows tagged `host: name`, `synced_at: ts`; missing replica -> stderr `hostMsg.notSynced(name)`, no rows, exit 0; feed to `mergeRows(local.rows, results (ok:true), limit)` (sorted `updated_at` desc, `limit` applied after merge; 0/undefined = all); ZERO ssh spawns. `--host <remote>` -> `includeLocal:false` (selectHosts, existing). `--local-only` / `OAS_NO_HOSTS` never reach here (bin/oas gate, existing).
+- Text rows: `formatSessionRow`/`formatSessionRowSimple` (`src/cli/formatters/text.ts:51`, `:364`) append ` (synced ${ageText(synced_at)} ago)` ONLY when `synced_at` is set, AFTER `truncateText(row, 100)` in `formatSessionRow` (line 66; build `row` -> truncate -> append suffix); `formatSessionRowSimple` has no truncation. Unset = byte-identical to v1. JSON rows keep `snippet` and `synced_at` through `formatSessionsJson`.
+- GREEN bin call sites: `bin/oas:1081` (list, `runMultiHost(["session","list"], ...)`) and `bin/oas:619` (search): pass `fresh: parsed.options["fresh"] === true`, `filter: {q, text, agent, alias, sinceMs, untilMs}` built from `parsed.options` (`--q`, `--text`, `--agent`, `--alias`; `--last`/`--since`/`--until` via the EXISTING time parser used by `handleSessionsCommand`, `src/cli/utils/time-parser.ts`). `bin/oas:1073` multi-host gate unchanged. Help text: add `oas sync`, `--fresh`, `--with-snippet` near `bin/oas:849`.
+- DEFECT RESOLVED BY LEAD-LEVEL DECISION (plan said hosts-* tests stay unchanged): existing `test/hosts-cli.test.ts` default `session list|search` cases expect live ssh pulls and WILL fail once the default is the replica. RED MUST edit those cases to pass `--fresh` (v1 semantics preserved) and keep every assertion otherwise identical; this is the ONLY allowed edit of existing hosts-* tests. `test/hosts-core.test.ts`, `hosts-config`, `hosts-format`, `hosts-deploy-script` stay byte-identical.
+- RED extends/creates: NEW `test/index-list.test.ts`, NEW `test/formatters-snippet.test.ts` (T4 names in plan); EDIT existing `test/hosts-cli.test.ts` (`--fresh` only).
+
+### S4. Body-not-synced (T6) `src/cli/multi-host.ts::runRemoteSession` (line 230)
+- Final message `hostMsg.bodyNotSynced(host)`. GREEN: `const r = await runRemote(...)`; `r.exitCode === 255 || r.exitCode === 124` -> `{stdout: "", stderr: hostMsg.bodyNotSynced(hostName)+"\n", exitCode: 1}`; else return `r` verbatim (real remote errors pass through unchanged).
+- RED extends EXISTING `test/hosts-read.test.ts` (new cases only; fake ssh `down` = 255, `hang` + short `timeout_s` = 124).
+
+### S5. Deploy scripts (T7 [G5] [U1-goal])
+- `ops/deploy/oas-hosts-config.sh [--ssh DEST] --peer NAME --peer-ssh DEST --peer-oas ABS` and `ops/deploy/oas-sync-schedule.sh [ssh-host]`: behavior = plan T7 Interfaces + Global Constraints (cron line, flock `-n -E 0`, PATH with abs bun dir, `>>$HOME/.cache/oas/sync.log 2>&1`, `# oas-sync`; managed `# oas-hosts begin/end` block, `hosts:` outside block -> untouched + message `hosts: already configured, left untouched`, exit 0; missing `--peer-oas` -> exit 1, no write). Env for `oas-host.sh`: `OAS_PEER_SSH_MAIN4`, `OAS_PEER_OAS_MAIN4` (fail loud if unset).
+- GREEN call sites: `ops/deploy/oas-host.sh` after the sha check (after line ~37, `echo "sha ok: $sha"`): hosts-config for local (peer = `$host`, its ssh = `$host`, its oas = `$abs_path`) and remote (`--ssh "$host"`, peer main4 from the env vars), then `oas-sync-schedule.sh` local and `oas-sync-schedule.sh "$host"`. NOT wired in scaffold because the existing `test/hosts-deploy-script.test.ts` runs `oas-host.sh` and would hit the exit-70 stubs. GREEN wires AND must keep `test/hosts-deploy-script.test.ts` green (RED adds env/shim support in the NEW `test/index-deploy.test.ts`; if the old test needs new env vars to pass after wiring, RED may add them to that old test's env block only).
+- RED creates NEW `test/index-deploy.test.ts` (T7 names in plan; PATH shims for `crontab` + `ssh`).
+
+### S6. Docs (T8) `README.md`, `CHANGELOG.md`
+- GREEN writes them. RED extends EXISTING `test/hosts-docs.test.ts` with asserts: README contains `oas sync`, `--fresh`, `# oas-sync`, and the phrase `body lives on`.
+
+### S7. Existing-suite status at lock (base failures, not ours)
+12 pre-existing failures (GAP 9b show-alias 2, GAP 11 project-scope 6, session-list-routing Zone 3, buildForkChain circular 3). Scaffold adds 0 new failures; typecheck exit 0; no lint script in this repo.
+
+### S8. Finish step (lead rule)
+RED/GREEN lanes never push/PR/merge. The integrator/finish step only: push `feat/index-sync`, `gh pr create` (body ends `🤖 Generated with [Claude Code](https://claude.com/claude-code)`), wait CI green, `gh pr merge --merge`, `git -C /data/c4t/dev/bhd/open-agent-sessions pull --ff-only`. No deploy script by lanes; lead deploys.

@@ -361,7 +361,7 @@ export function truncateText(text: string, maxLength: number): string {
  * Used by search.ts, children.ts, and tree.ts (whereas the table-formatted
  * `formatSessionRow` above is used by list.ts and sessions.ts).
  */
-export function formatSessionRowSimple(session: { agent: string; alias: string; id: string; title: string; host?: string; stale?: boolean }): string {
+export function formatSessionRowSimple(session: { agent: string; alias: string; id: string; title: string; host?: string; stale?: boolean; synced_at?: string }): string {
   const label = `[${session.agent}:${session.alias}]`;
   const rawTitle = session.title.trim().length > 0 ? session.title : session.id;
   const title = rawTitle === session.id ? rawTitle : sanitizeTitle(rawTitle);

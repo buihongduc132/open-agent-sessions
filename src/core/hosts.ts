@@ -53,6 +53,26 @@ export const hostMsg = {
     `unknown host "${name}"; configured hosts: ${configured.join(", ")}`,
   /** read/detail local miss with hosts configured [C10]. */
   idNotOnLocal: (names: string[]): string => `id not on local; try --host ${names.join("|")}`,
+  // --- oas-index-sync: final user-visible strings, pinned by tests [U2] ---
+  /** sync ok line (stdout). */
+  synced: (name: string, rows: number, seconds: number): string => `${name}: synced ${rows} rows in ${seconds}s`,
+  /** sync fail line, old replica kept (any pull failure: 255, 127, bad JSON, 124). */
+  syncFailed: (name: string, ts: string): string => `host ${name}: unreachable, replica from ${ts} kept`,
+  /** sync fail line, no replica ever written. */
+  noReplicaYet: (name: string): string => `host ${name}: unreachable, no replica yet`,
+  /** pullHost ok but replica file missing/stale after the pull. */
+  notWritten: (name: string): string => `host ${name}: replica not written, sync failed`,
+  /** Remote oas ignores --with-snippet (no row has a `snippet` key). */
+  noSnippetSupport: (name: string): string =>
+    `host ${name}: update oas there for text search; synced titles only`,
+  /** list/search stderr when a selected host has no replica file. */
+  notSynced: (name: string): string => `host ${name}: not synced yet, run oas sync`,
+  /** list/search on replica path with a live-only flag; `flag` includes the leading "--". */
+  replicaNeedsLive: (flag: string): string => `${flag} needs live data, add --fresh`,
+  /** read/detail when the body host is unreachable (255) or timed out (124). */
+  bodyNotSynced: (host: string): string => `session body lives on ${host}, not synced (host unreachable)`,
+  /** `oas sync` with no enabled hosts (stdout, exit 0). */
+  noHosts: (): string => "no hosts configured",
 };
 
 /** `~/.cache/oas/hosts` (honours XDG_CACHE_HOME when set). */

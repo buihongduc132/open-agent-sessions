@@ -48,7 +48,7 @@ import type { SessionSummary, SessionDetail, TimeRangeOptions, SessionReadOption
 
 // Config imports
 import { loadConfigFromFile, type Config } from "../src/config";
-import { multiHostActive, notOnLocalHint, runMultiHost, runRemoteSession, versionString } from "../src/cli/multi-host";
+import { multiHostActive, notOnLocalHint, runMultiHost, runRemoteSession, runSync, versionString } from "../src/cli/multi-host";
 
 // Adapter imports
 import {
@@ -350,7 +350,7 @@ interface ParsedArgs {
 }
 
 /** Flags that never take a value (so they cannot swallow a following positional). */
-const BOOLEAN_FLAGS = new Set(["local-only"]);
+const BOOLEAN_FLAGS = new Set(["local-only", "with-snippet", "fresh"]);
 
 /**
  * Multi-host flags (oas-multi-machine): split `--host <v>` / `--local-only` out of raw args.
@@ -1172,6 +1172,19 @@ async function main() {
     if (parsed.options["help"] || parsed.options["h"] || parsed.command !== "serve") { showHelp(); return; }
     await runDashServe(parsed.options, import.meta.path);
     return;
+  }
+
+  // oas-index-sync T5: `oas sync [--host NAME]` refreshes the local replica of every host's small index.
+  if (command === "sync") {
+    const { host } = splitHostFlags(restArgs);
+    if (host === true) {
+      console.error("Error: --host requires a value");
+      process.exit(1);
+    }
+    const result = await runSync(loadConfig(), { host });
+    writeAll(1, result.stdout);
+    writeAll(2, result.stderr);
+    process.exit(result.exitCode);
   }
 
   if (command === "onboard") {
