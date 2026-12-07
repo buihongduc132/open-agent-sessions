@@ -82,17 +82,22 @@ export function defaultCacheDir(): string {
   return join(base, "oas", "hosts");
 }
 
+/** Remote env prefix so `#!/usr/bin/env bun` scripts resolve bun in $HOME/.bun/bin. */
+const REMOTE_PATH_PREFIX = 'PATH="$HOME/.bun/bin:$PATH"';
+
 /** POSIX single-quote escaper: wraps in '...', turns each ' into '\'' . Safe for `sh -c`. [G6] */
 export function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 /**
- * ssh argv: ["ssh", ...SSH_BASE_ARGS, host.ssh, "<quoted host.oas> <quoted sub...> --local-only <quoted args...>"].
+ * ssh argv: ["ssh", ...SSH_BASE_ARGS, host.ssh, "PATH prefix + <quoted host.oas> <quoted sub...> --local-only <quoted args...>"].
  * `args` must not already contain --local-only/--host (caller strips). [G1] [G2] [G6]
  */
 export function buildRemoteCommand(host: HostEntry, sub: string[], args: string[]): string[] {
+  // Non-interactive ssh PATH lacks bun's default user install dir; the remote shell expands $HOME/$PATH.
   const parts = [
+    REMOTE_PATH_PREFIX,
     shellQuote(host.oas),
     ...sub.map(shellQuote),
     LOCAL_ONLY_FLAG,
