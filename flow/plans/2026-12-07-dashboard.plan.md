@@ -358,3 +358,15 @@ Cites: goal words "implement them completely and also deployed and post progress
 - **Type consistency:** `SessionStats`, `StatsQuery`, `Cell`, `StatsResult`, `QuotaStatus`, `HostState`, `HostView` names are defined once (T1, T6, T8, T9) and reused verbatim.
 - **Plan size vs spec:** tasks carry signatures, assertions, and exact values only.
 - **Open items:** none that intentions or the design do not answer; D dependency is explicit (T8 gate, C16).
+
+## spb-gotcha-and-strip-loop
+| round | plan SHA | gotcha (open/closed) | tech-lead (open/closed) | strip [OEn] removed | (a) | (a1) | (a3) | (b) | @V verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | c376150 | 2 open / 0 closed | 0 open / 0 closed | 0 removed, 1 open ([OE1]) | FAIL | FAIL | FAIL | FAIL | CONTINUE (verifier subagent, round 1, no separate session id) |
+
+Open findings for round 2 (revise same plan file):
+- F1 (a3) UI copy dev-explanation: hint `Set quota in oas.config.yaml` names an internal config file = banned shape (ui-plan.md "raw ... internal names", "how the product is operated"). Replace with end-user wording or remove the hint; add `oas.config`/`.yaml` to the T10 guard regex.
+- F2 (a1) Parallel shape: total work > 1 day but plan has no lane declaration, no per-seam integration Task, no final integrator Task, no `NO SPLIT: <reason>`. Add lanes (e.g. T4/T5 extractors, T9-T11 dash) + integrator Task, or write `NO SPLIT: <reason>`.
+- F3 (a) DoD D3/D4/D5/D9 need main2 (T8) but T13 step 3 allows shipping without D. [U3] has no user deferral. Make D merge an explicit blocking prerequisite (or cite a user deferral) so DoD and C16 do not contradict.
+- F4 (a) T12/T13 cite only goal words (unnumbered). Number them `[U6]` (goal words) and `[U7]` (order words) in `flow/intentions/2026-12-07-dashboard.md` (append-only) and cite.
+- OE1 (b) `day` axis (and `Day` label) has no `[U#]` (U2 names project / cli agent / model; U3 adds host). Cite a `[U#]` or strip it from T1/T3/T10 copy/tests.
