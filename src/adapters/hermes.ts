@@ -34,6 +34,7 @@ import type { SimilarSessionResult } from "../similarity/search";
 import { containsIgnoreCase, sortByIsoDesc } from "./fs-utils";
 import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
+import { extractHermesStatsFromDb } from "../stats/extract/hermes";
 import { errorMessage } from "../core/utils";
 
 // ---------------------------------------------------------------------------
@@ -143,6 +144,7 @@ function buildHermesAdapter(
 
   return {
     version: "1.0.0",
+    getSessionStats: () => extractHermesStatsFromDb(db, entry),
 
     listSessions: (): SessionSummary[] => {
       const rows = db

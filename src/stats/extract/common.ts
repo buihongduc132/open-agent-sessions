@@ -1,6 +1,7 @@
 /**
  * Shared helpers for the per-agent stats extractors (plan Tasks 4-5). Metadata only (G8).
  */
+import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -143,4 +144,52 @@ export function adapterRowCache(agent: string, alias: string, baseDir?: string):
   const base = baseDir ?? join(homedir(), ".cache", "oas", "stats");
   const safe = `${agent}-${alias}`.replace(/[^A-Za-z0-9._-]/g, "_");
   return createRowCache(join(base, "rows", safe));
+}
+
+/**
+ * Run `fn` against a read-only handle of `dbPath` and always close it.
+ * Missing / locked / unreadable DB -> [] plus one stderr line; never throws.
+ */
+export function withReadonlyDb<T>(dbPath: string, label: string, fn: (db: Database) => T[]): T[] {
+  let db: Database;
+  try {
+    db = new Database(dbPath, { readonly: true });
+  } catch (error) {
+    warn(`${label}: cannot open ${dbPath} (${(error as Error).message})`);
+    return [];
+  }
+  try {
+    return fn(db);
+  } catch (error) {
+    warn(`${label}: query failed on ${dbPath} (${(error as Error).message})`);
+    return [];
+  } finally {
+    db.close();
+  }
+}
+
+export function tableColumns(db: Database, table: string): Set<string> {
+  try {
+    return new Set(
+      db
+        .query<{ name: string }, []>(`PRAGMA table_info(${table})`)
+        .all()
+        .map((r) => r.name),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** Group timestamps (any unit toIso accepts) per key. */
+export function groupTimes(rows: { key: string; ts: unknown }[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const { key, ts } of rows) {
+    const iso = toIso(ts);
+    if (!iso) continue;
+    const list = out.get(key);
+    if (list) list.push(iso);
+    else out.set(key, [iso]);
+  }
+  return out;
 }

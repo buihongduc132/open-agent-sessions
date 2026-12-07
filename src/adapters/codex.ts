@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
+import { extractCodexStats } from "../stats/extract/codex";
 import { splitJsonlLines } from "./fs-utils";
 import {
   extractContentPartsCodex,
@@ -67,6 +68,16 @@ function buildCodexAdapter(
 
   return {
     version: "1.0.0", // TODO: Replace with actual version from package.json or similar
+    getSessionStats: () => {
+      const label = createLabel(entry);
+      try {
+        const rootPath = resolveCodexPath(entry, options);
+        return rootPath.endsWith(".sqlite") ? extractCodexStats(rootPath, entry) : [];
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
+      }
+    },
     listSessions: () => {
       const label = createLabel(entry);
       try {
