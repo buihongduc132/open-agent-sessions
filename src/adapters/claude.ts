@@ -5,6 +5,8 @@ import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
 import { claudeRecordContent, cleanTitleLine, extractContentPartsClaude, extractContentTextClaude } from "./content-utils";
 import { OtherAgentEntry } from "../config/types";
+import { adapterRowCache, statsWithCache } from "../stats/extract/common";
+import { extractClaudeStats } from "../stats/extract/claude";
 import {
   Adapter,
   ForkResult,
@@ -39,6 +41,8 @@ const PKG_VERSION = (
 ).version;
 
 type ClaudeAdapterOptions = {
+  /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
+  statsCacheDir?: string;
   defaultPath?: string;
   configDir?: string;
   homeDir?: string;
@@ -96,6 +100,17 @@ function buildClaudeAdapter(
           throw new Error(message);
         }
         throw new Error(`${label} ${message}`);
+      }
+    },
+    getSessionStats: () => {
+      const label = createLabel(entry);
+      try {
+        const files = collectJsonlFiles(resolveClaudePath(entry, options));
+        const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
+        return statsWithCache(files, (f) => extractClaudeStats(f, entry), cache);
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
       }
     },
     // R-22: searchSessions — full Claude adapter

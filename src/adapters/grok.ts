@@ -37,6 +37,8 @@ import {
   splitJsonlLines,
 } from "./fs-utils";
 import type { OtherAgentEntry } from "../config/types";
+import { adapterRowCache, multiFileFingerprint, statsWithCache } from "../stats/extract/common";
+import { extractGrokStats } from "../stats/extract/grok";
 import type {
   Adapter,
   ForkResult,
@@ -54,6 +56,8 @@ import { errorMessage } from "../core/utils";
 
 /** Options for the grok adapter. sessionsDir overrides the default ~/.grok/sessions root. */
 export type GrokAdapterOptions = {
+  /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
+  statsCacheDir?: string;
   /** Sessions root (encoded-cwd groups). Defaults to ~/.grok/sessions */
   sessionsDir?: string;
   /** Home directory used when resolving the default ~/.grok/sessions path */
@@ -175,6 +179,21 @@ function buildGrokAdapter(
           results = results.slice(0, opts.limit);
         }
         return results;
+      } catch (error) {
+        throwLabeled(label, error);
+      }
+    },
+
+    getSessionStats: () => {
+      try {
+        const dirs = collectSessionDirs(rootPath);
+        const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
+        return statsWithCache(
+          dirs,
+          (dir) => extractGrokStats(dir, entry),
+          cache,
+          (dir) => multiFileFingerprint(dir, [join(dir, "summary.json"), join(dir, "chat_history.jsonl")]),
+        );
       } catch (error) {
         throwLabeled(label, error);
       }
