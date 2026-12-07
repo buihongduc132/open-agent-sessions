@@ -369,6 +369,23 @@ oas config validate # validate config without running commands
 
 ---
 
+## Usage Stats and Dashboard
+
+`oas stats` aggregates usage across agents and machines. Axes: `project`, `agent`, `model`, `host` (max 2). Stats: `sessions`, `messages`, `tokens`, `duration`, `tools`, `mcp`, `skills`.
+
+```bash
+oas stats --group-by agent,model --metric sessions,tokens --format text
+oas stats --where "agent=claude;host=main2" --min "tokens=1000000"
+oas stats --local-only --format rows   # raw rows, used by remote pulls
+```
+
+- A stat an agent does not store shows as `n/a`; a total with missing sessions ends in `~`.
+- Per-agent row counts print on stderr; stdout holds only the result.
+- Row cache: `~/.cache/oas/stats` (mode 0600, metadata only, no titles).
+- Quota caps: add a `quota:` list (`metric`, `per` day|week|month, `limit`, optional `agent`, `model`) to the config. The dashboard shows used / limit per window.
+
+`oas dash serve` serves the dashboard on `127.0.0.1:8797` (`--port`, `--host`; `OAS_DASH_PORT` and `OAS_DASH_HOST` set the defaults). The API (`/api/stats`, `/healthz`) returns aggregates only. Deploy with `ops/deploy/oas-dash.sh` (pm2 app `oas-dash`, tailnet HTTPS port 18799).
+
 ## TUI Reference
 
 The TUI (`oas tui`) has four views: **List**, **Detail**, **Fork Tree**, **Timeline**.
