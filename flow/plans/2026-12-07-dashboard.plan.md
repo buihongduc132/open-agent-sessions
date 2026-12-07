@@ -1,0 +1,360 @@
+# OAS stats dashboard (`oas stats` + `oas dash`) Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development (recommended) or superpower-executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Worktree:** `/data/c4t/dev/worktrees/oas-dashboard` · **Branch:** `feat/oas-dashboard` · **Base:** `main`@`5341025`
+(Every step: `cd /data/c4t/dev/worktrees/oas-dashboard && git -C . rev-parse --show-toplevel` must print that path. Never run in `/data/c4t/dev/bhd/open-agent-sessions`.)
+
+**Goal:** Add `oas stats` (group / filter any axis vs any stat, all enrolled machines) and `oas dash` (slack-board-look web page over the same aggregator), deployed on main4 and announced in Slack. [U1][U2][U3][U4][U5]
+
+**Architecture:** Each adapter gets an optional `getSessionStats()` returning metadata-only rows (no titles, no text). One pure aggregator (`src/stats/aggregate.ts`) serves the CLI and the dashboard server. Remote hosts are pulled with the multi-machine design's ssh pull (`oas stats --local-only --format json-rows`) and cached; the dashboard aggregates cached raw rows per query and refreshes in the background.
+
+**Tech Stack:** bun + TypeScript (`bun test`, `bun run typecheck`), `bun:sqlite`, `Bun.serve`, one static HTML file with vanilla JS and CSS custom-property tokens copied from slack-board `web/page.html:12`, pm2 + `tailscale serve` on main4.
+
+**Spec:** `flow/plans/2026-12-07-dashboard.design.md` (design, APPROVED 2026-12-07) · Intentions `flow/intentions/2026-12-07-dashboard.md` ([U1]-[U5]) · Depends on `flow/plans/2026-12-07-multi-machine.design.md` (call it D; branch `feat/multi-machine`, worktree `/data/c4t/dev/worktrees/oas-multi-machine`, not merged at plan time).
+
+## Global Constraints
+- Quota = caps from `oas.config.yaml` `quota:` vs measured usage; no provider API, no OAuth credentials read. Unset cap shows `No cap set`. [U2]
+- Every stat is measured or `null`; `null` renders `n/a`; no seed or demo data anywhere in shipped code. (G1)
+- API and cache hold aggregates / metadata only: no `title` key, no transcript text. (G8)
+- Dashboard port: loopback `127.0.0.1:8797`; tailnet `tailscale serve --https=18799` (18797 is taken). Read env only in `src/dash/config.ts`. (G10, G12)
+- Remote calls always pass `--local-only` (D rule); host cache file mode `0600` in `~/.cache/oas/stats/<host>.json`.
+- `oas session list` JSON output is unchanged (stats is a separate command).
+- Tests: `bun test <file>`; typecheck `bun run typecheck`; never `bun test` watch; heavy full-suite run via `pueue` group `oas:test` (max 4 cores).
+- Per `spb-context` Override 7: T1 is the committed scaffold (final signatures); each later task commits its RED tests first, verified FAIL, then GREEN code. GREEN never edits RED tests.
+- UI copy: final strings only from `src/dash/copy.ts` (table in `## UI plan`); zero dev-explanation text.
+- Commit trailer on every commit: `Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>`.
+
+## Review Focus
+- Session with 0 messages or missing timestamps -> `duration` is `n/a`, not `0`, not NaN (T2, T3).
+- Group with some `null` and some numeric tokens -> number shown with `partial` mark, never silently summed as complete (T3).
+- `--group-by` of 3 axes, unknown axis, unknown metric, `--min` non-numeric -> exit code 2 with a one-line error naming the bad token (T7).
+- Host offline / hanging / returns non-JSON -> page still answers in < 1 s with a stale chip; other hosts unaffected (T8, T9).
+- Same project via symlink path and via git worktree path -> one project row (T2).
+
+## Reuse search (spb-dry §2, §4)
+Searched 2026-12-07: terms `getSessionStats SessionStats quota mcp__ tool_use cwd realpath tokens_used input_tokens duration` in `src/` + `test/` on `main`; worktrees < 3 days: `oas-multi-machine` (`feat/multi-machine`, 0 commits ahead of main, no `src/core/hosts.ts` yet); remote branches in 3 days: none relevant.
+
+| Task | Rule/[U#] | Searched | Hit | Decision | Why |
+|---|---|---|---|---|---|
+| T1 | [U2] per-agent stats | `getSessionStats`, `SessionStats` | none | ADD `src/stats/types.ts`, EXTEND `src/core/types.ts::Adapter` | no stats concept exists |
+| T2 | [U2] project axis | `realpath`, `cwd` in adapters | per-adapter cwd reads only | ADD `src/stats/project.ts::resolveProject` | one rule, one function (G5) |
+| T2 | [U2] skills/mcp | `mcp__`, `Skill` | only `src/cli/search.ts` text matching | ADD `src/stats/tools.ts::classifyTool` | no classifier exists |
+| T4 | [U2] pi skills | `extractSkillReads` | `src/skill-usage/parser.ts::extractSkillReads` | REUSE (call per pi file) | existing pi skill rule |
+| T4 | [U2] file fingerprint cache | `computeFingerprint` | `src/skill-usage/cache.ts`, `analyzer.ts` | REUSE `computeFingerprint`; EXTEND cache value type via new `src/stats/rowcache.ts` | cache holds SkillMatch only; stats rows differ |
+| T4,T5 | adapters | `resolvePath collectJsonlFiles safeStat` | `src/adapters/fs-utils.ts` | REUSE | path helpers exist |
+| T7 | [U3] host name, pull, cache | `hosts`, `pullHost`, `host_name` | D design only (`feat/multi-machine` has no code) | REUSE D `src/core/hosts.ts` in T8; T7 uses a local resolver until D lands | avoid a parallel ssh copy |
+| T9 | [U1] server look | slack-board `web/page.html:12` tokens, `ops/deploy/deploy.sh` | exists in other repo | COPY tokens (different language, cannot import) | design Q "similarity" |
+
+## DoD (binary, user-observable)
+- [ ] D1 `oas stats --group-by agent --metric sessions,tokens --format json` on main4 prints rows with real numbers; `n/a` / `null` only where the agent stores no such field. [U2]
+- [ ] D2 `--group-by project`, `--group-by model`, `--group-by host`, `--group-by day` each change the grouping keys. [U2][U4]
+- [ ] D3 `--where agent=claude --min tokens=1000` removes non-matching groups; `--group-by agent,model` yields 2-axis groups. [U4]
+- [ ] D4 `stats` lists main4 AND main2 hosts by default; `--local-only` lists only the local host. [U3]
+- [ ] D5 `https://bhd-main4.raven-tuatara.ts.net:18799/` opens in abw with host chips `main4` and `main2` and real numbers; `curl .../healthz` sha == `git rev-parse --short HEAD` of main. [U1][U2][U3]
+- [ ] D6 In the page: axis picker, stat picker and filter chips each change the table; removing a chip restores rows. [U4]
+- [ ] D7 Page numbers for `group by agent` equal `oas stats --group-by agent --format json` for the same query. [U2]
+- [ ] D8 `curl .../api/stats?groupBy=agent` response contains no `title` key and no text of any session. (G8)
+- [ ] D9 Temporary bad host in config -> chip shows `offline · cached <age> ago`, page loads in < 1 s. [U3] (G7)
+- [ ] D10 Quota: cap set in config -> meter shows used/cap; cap unset -> tile `No cap set`. [U2]
+- [ ] D11 Claude (`~/.claude`, `~/.claude-clipwx`) rows appear in `oas stats` on main4; `pi:omo` path resolved or entry removed; `coverage` flags any agent with 0 rows. (G13)
+- [ ] D12 UI: screenshots dark + light at 1280 px and 390 px for the first screen, and for empty, error, stale-host, no-cap states; 0 console/page errors; copy guard test PASS; no horizontal page scroll at 390 px. [U1]
+- [ ] D13 Verifier PASS on code, merge to `main`, deploy, post-deploy live check done, Slack progress posted in thread `1796628108.817049`. (goal words "implemented completely and also deployed and post progress")
+- [ ] D14 Old mockup stopped: `pm2 describe oas-dash-illustrate` fails; `_STATE.md` lists the new pm2 + serve entry. [U5]
+
+## User stories
+- S1 As the owner, I open one page and see usage per project, CLI agent, and model, so I know where my agent time goes. [U2]
+- S2 As the owner, I pick any axis and any stat (sessions, tokens, duration, tools, MCP, skills), so I compare them. [U2][U4]
+- S3 As the owner, I filter by an axis value or a minimum stat value, so I isolate one agent or heavy projects. [U4]
+- S4 As the owner, I see main2 and main4 in one view and filter by host, so I need not open each machine. [U3]
+- S5 As the owner, I see a quota meter against a cap I set, so I notice when I approach it. [U2]
+- S6 As the owner, I run the same queries in `oas stats` from a terminal and get the same numbers. [U2][U4]
+- S7 As the owner, the page looks and behaves like the slack-board app (same tokens, chips, dark/light), so I need not learn a new tool. [U1]
+- S8 As the owner, an offline machine shows as cached with its age instead of breaking the page. [U3]
+- S9 As the owner, the CLI work is what ships (not only a mockup), so the dashboard stays live on main4. [U5]
+
+## Cases (worst first; each maps to a DoD check)
+| # | Case | Expected | DoD |
+|---|---|---|---|
+| C1 | Fake/demo numbers shown (mockup had simulated fields) | none; zero sessions -> empty state, no numbers (G1) | D12 |
+| C2 | Host offline / ssh hangs / bad JSON | stale chip + cached rows, page < 1 s, other hosts live (G5,G7) | D9 |
+| C3 | Agent stores no tokens (hermes zero rows, zcode none) summed as 0 | `n/a`; mixed -> `partial` mark (G2) | D1 |
+| C4 | Title/transcript leaks through API or cache | schema has no title; cache 0600 (G8) | D8 |
+| C5 | 3-day idle session inflates duration | active time, gaps capped at 30 min (G3) | D1 |
+| C6 | Same project under symlink or worktree path | one project row (G5) | D2 |
+| C7 | MCP tool named differently per agent | only `mcp__<server>__<tool>`; others plain tools (G4) | D1 |
+| C8 | Every UI query rescans 9 GB stores | cached snapshot; 2 queries -> 1 scan (G6) | D5,D7 |
+| C9 | Port 18797 taken; pm2 dies | deploy script checks free port; healthz sha + refresh ts (G10,G11) | D5 |
+| C10 | Quota cap with unknown metric | config load error naming the metric (G9) | D10 |
+| C11 | Claude/pi:omo rows missing on a box | stderr + dashboard `coverage` line per host (G13) | D11 |
+| C12 | Bad CLI input (3 axes, unknown metric, `--min tokens=abc`) | exit 2, one-line error | D3 |
+| C13 | Filter matches nothing | `No sessions match these filters` | D12 |
+| C14 | Narrow viewport / keyboard-only / light theme | no h-scroll at 390 px, focus ring, AA contrast | D12 |
+| C15 | `oas session list --format json` consumers | output unchanged | D1 |
+| C16 | `host` axis before D merged | T8 gated; T1-T7, T9-T12 pass local-only | D4 |
+
+## UI plan
+Rules: `~/.pi/agent/prompts/_references/spb/ui-plan.md`. Look source: slack-board `/data/c4t/dev/bhd/slack-board/web/page.html` (`[data-style="linear"]` tokens + light via `prefers-color-scheme`). Mockup layout source: `/tmp/oas-dash-illustrate/template.html`.
+
+**Main focus:** the pivot table + bar list answering "which `<axis>` consumed which `<stat>`" (first screen: group by agent, stats sessions + tokens, last 30 days, all hosts). [U2][U4]
+
+| # | Component | Role | Placement | WHY here | Best practice | Page-structure link |
+|---|---|---|---|---|---|---|
+| 1 | Pivot table + inline bars | MAIN | centre | the answer; bar + number side by side so size and value read together | number beside every bar (no colour-only), sticky header, sortable columns | existing (slack-board board column) |
+| 2 | Axis picker (native `select`, 1-2 axes) | secondary | left rail | changes the question; used every visit | native controls = free keyboard + a11y | existing rail |
+| 3 | Stat picker (checkbox group) | secondary | left rail under axis | same decision tier as axis | native checkboxes | existing rail |
+| 4 | Filter chips + range select | secondary | top bar | chips = current state, one click removes (slack-board chip pattern) | visible state + remove control, 24 px targets | existing top bar |
+| 5 | Host chips (live / stale / offline) | contextual | top bar right | trust signal for every number | status text, not colour only | existing sync indicator |
+| 6 | Quota tiles / meters | secondary | above table | answers "quota" without leaving the page | meter with text `used / cap`; unset = text tile | new, same card style |
+| 7 | Coverage line per host | rare | under host chips (popover on chip) | flags an agent with 0 rows without clutter | lightest container that fits (chip popover) | new, popover |
+| 8 | Error banner | rare | top of centre | failure must be visible, not hidden | `role="alert"` | existing banner |
+
+**Copy (final; text here = text that ships, all from `src/dash/copy.ts`):**
+| Where | Final text | End-user meaning |
+|---|---|---|
+| Page title / h1 | `OAS usage` | what this page is |
+| Host chip live | `main2 · 12 min ago` | last refresh age |
+| Host chip stale | `main2 · offline · cached 3 h ago` | data is old |
+| Empty table | `No sessions match these filters` | filters too narrow |
+| Unknown cell | `n/a` (tooltip `This agent does not store tokens`; tooltip text uses the stat name) | agent lacks the stat |
+| Partial cell mark | `~` after number (tooltip `Some sessions do not report this`) | number is a lower bound |
+| Quota tile unset | `No cap set` (hint `Set quota in oas.config.yaml`) | no cap to compare |
+| Quota meter | `1.2M / 5M tokens this week` | used vs cap |
+| Error banner | `Could not load stats` + button `Try again` | load failed |
+| Coverage popover | `No sessions found for claude` | agent has 0 rows here |
+| Range select | `Last 7 days`, `Last 30 days`, `Last 90 days`, `All time` | time window |
+| Axis labels | `Project`, `Agent`, `Model`, `Host`, `Day` | grouping choices |
+| Stat labels | `Sessions`, `Messages`, `Tokens`, `Active time`, `Tool calls`, `MCP calls`, `Skill calls` | stats |
+
+**States per component:** loading (skeleton rows), empty, error banner, host stale/offline, quota unset, agent without field (`n/a`), partial (`~`). **A11y:** keyboard-operable pickers and chips, visible focus ring (`:focus-visible` from tokens), contrast >= 4.5:1 in both themes, targets >= 24 px, tables with `<th scope>`, `aria-live="polite"` on result count. **Viewports:** 1280 px and 390 px (16 px gutter, no horizontal page scroll; table scrolls inside its own container).
+
+**Dev-copy guard Task:** T10. **UI DoD rows:** D5, D6, D9, D10, D12.
+
+## File structure
+- New: `src/stats/{types,project,tools,duration,aggregate,quota,collect,rowcache,hosts}.ts`, `src/stats/extract/{claude,pi,grok,codex,hermes,zcode,opencode}.ts`, `src/cli/stats.ts`, `src/dash/{config,copy,server,page.html}`, `ops/deploy/{oas-dash.sh,ecosystem.oas-dash.cjs}`, tests `test/stats-*.test.ts`, `test/dash-*.test.ts`.
+- Edit: `src/core/types.ts`, `src/adapters/{claude,pi,grok,codex,hermes,zcode,opencode}.ts` (delegate to `src/stats/extract/*`; adapters stay thin), `src/config/{types,validate}.ts`, `bin/oas`, `oas.config.yaml`, `README.md`, `_STATE.md`.
+
+---
+
+### Task 1: Contract scaffold (types, Adapter hook, stubs)
+Cites: [U2][U4]. Reuse: ADD types; EXTEND `src/core/types.ts::Adapter`.
+
+**Files:**
+- Create: `src/stats/types.ts`, stubs (throw `not implemented`) `src/stats/{project,tools,duration,aggregate,quota,collect,hosts,rowcache}.ts`, `src/stats/extract/*.ts`, `src/cli/stats.ts`, `src/dash/{config,copy,server}.ts`
+- Modify: `src/core/types.ts:110` (`Adapter`), `src/config/types.ts:30` (`Config.quota?`)
+- Test: `test/stats-contract.test.ts`
+
+**Interfaces (Produces, FINAL):**
+```ts
+export type Axis = "project" | "agent" | "model" | "host" | "day";
+export type Metric = "sessions" | "messages" | "tokens" | "duration" | "tools" | "mcp" | "skills";
+export interface TokenCounts { total: number | null; in: number | null; out: number | null; cacheRead: number | null; cacheWrite: number | null }
+export interface SessionStats {
+  id: string; host: string; agent: AgentKind; alias: string;
+  project: string | null; model: string | null;
+  started: string | null; ended: string | null;       // ISO
+  messages: number | null; activeMs: number | null;
+  tokens: TokenCounts | null;
+  tools: Record<string, number> | null;                // plain + mcp tool names -> calls
+  mcp: Record<string, number> | null;                  // server -> calls
+  skills: Record<string, number> | null;               // skill -> calls
+}
+export type AdapterSessionStats = Omit<SessionStats, "host">;
+export interface StatsQuery { groupBy: Axis[]; metrics: Metric[]; where: Partial<Record<Axis, string[]>>; min: Partial<Record<Metric, number>>; since?: string }
+export interface Cell { value: number | null; partial: boolean }
+export interface StatsGroup { key: Partial<Record<Axis, string>>; cells: Record<Metric, Cell> }
+export interface StatsResult { query: StatsQuery; groups: StatsGroup[]; totals: Record<Metric, Cell>; sessionCount: number }
+export interface QuotaCap { agent?: string; model?: string; metric: Metric; per: "day" | "week" | "month"; limit: number }
+```
+`Adapter.getSessionStats?(options?: { since?: string }): AdapterSessionStats[]` (optional; absent = agent has no stats).
+
+- [ ] **Step 1: RED** `test/stats-contract.test.ts`: `import type` of every name above compiles; `createClaudeAdapter(...).getSessionStats` is `undefined` today. Run `bun run typecheck` -> FAIL (modules missing).
+- [ ] **Step 2:** Write `src/stats/types.ts` exactly as above; add the `Adapter` hook and `Config.quota?: QuotaCap[]`; create each stub exporting its final signature (listed per task) and throwing `new Error("not implemented")`.
+- [ ] **Step 3:** `bun run typecheck` -> exit 0; `bun test test/stats-contract.test.ts` -> PASS.
+- [ ] **Step 4: Commit** `git add src test && git commit -m "feat(stats): contract scaffold for oas stats + dash"`.
+
+### Task 2: Pure helpers (project, duration, tool classifier)
+Cites: [U2] "project / cli agent / model", "duration", "skills + tools + mcp use". Reuse: ADD (§4). Gotchas G3, G4, G5.
+
+**Files:** `src/stats/{project,duration,tools}.ts`; Test: `test/stats-helpers.test.ts`.
+
+**Interfaces (Produces):**
+- `resolveProject(cwd: string | null | undefined): string | null` — realpath (fallback input), then if inside a git worktree use `basename` of the dir that holds `--git-common-dir`; else basename of the path; `null` for empty.
+- `activeDurationMs(timestamps: string[], capMs?: number): number | null` — sorted gaps, each capped at `capMs` (default `1_800_000`); `null` when < 2 valid timestamps.
+- `classifyTool(name: string): { kind: "mcp"; server: string; tool: string } | { kind: "tool"; name: string }` — mcp only for `^mcp__([^_]+(?:_[^_]+)*)__(.+)$`-style `mcp__<server>__<tool>`; everything else `tool`.
+
+- [ ] **Step 1: RED tests** (assert exactly):
+  - `activeDurationMs(["2026-12-01T00:00:00Z","2026-12-04T00:00:00Z"]) === 1_800_000` (G3); `activeDurationMs([])` and one timestamp -> `null`; invalid strings ignored.
+  - `classifyTool("mcp__slack__post_message")` -> `{kind:"mcp",server:"slack",tool:"post_message"}`; `classifyTool("Bash")` -> `{kind:"tool",name:"Bash"}`; `classifyTool("mcp__")` -> `tool` (never guessed). (G4)
+  - `resolveProject`: temp dir `real/x` and symlink `link -> real/x` give equal results; a `git worktree add` of repo `repo1` at `wt/repo1-feat` resolves to `repo1`; `resolveProject("")` -> `null`. (G5)
+- [ ] **Step 2:** Run `bun test test/stats-helpers.test.ts` -> FAIL ("not implemented"). Commit RED.
+- [ ] **Step 3:** Implement the three functions; use `node:fs.realpathSync` and `git rev-parse --git-common-dir` via `Bun.spawnSync` with 2 s timeout.
+- [ ] **Step 4:** Tests PASS; `bun run typecheck`; commit `feat(stats): project, duration, tool helpers`.
+
+### Task 3: Aggregator (group, filter, min, null/partial)
+Cites: [U4] "filter / grouping on: axsis vs any of the stats". Reuse: ADD `src/stats/aggregate.ts`. Gotcha G2.
+
+**Files:** `src/stats/aggregate.ts`; Test: `test/stats-aggregate.test.ts`.
+
+**Interfaces (Produces):**
+- `aggregateStats(rows: SessionStats[], query: StatsQuery): StatsResult`
+- `parseStatsArgs(opts: Record<string, string | number | boolean>): StatsQuery` — throws `StatsArgError` (message names the bad token) for: >2 axes, unknown axis/metric, `--min` not numeric.
+- Metric rules: `sessions` count; `messages` sum; `tokens` sum of `tokens.total ?? in+out` (null if all absent); `duration` sum of `activeMs`; `tools` sum of all `tools` values; `mcp` sum of `mcp`; `skills` sum of `skills`. Group cell: all rows null -> `{value:null,partial:false}`; some null -> `{value:sum,partial:true}`. `day` axis = `started` date `YYYY-MM-DD` (rows without `started` key `unknown`). `where` exact match on any listed axis; `min` keeps groups with `value >= N` (null never passes).
+
+- [ ] **Step 1: RED tests:** (a) rows `[{agent:claude,tokens:100},{agent:claude,tokens:null},{agent:pi,tokens:50}]` group by agent -> claude `{value:100,partial:true}`, pi `{value:50,partial:false}` (G2); (b) all-null group -> `value:null`; (c) `where:{agent:["claude"]}` drops pi; (d) `min:{tokens:60}` drops pi, keeps claude; (e) 2-axis `agent,model` produces cross groups; (f) `parseStatsArgs({"group-by":"a,b,c"})` throws with message containing `a,b,c`; `{metric:"nope"}` message contains `nope`; `{min:"tokens=abc"}` throws; (g) empty rows -> `groups:[]`, `sessionCount:0`.
+- [ ] **Step 2:** run -> FAIL; commit RED.
+- [ ] **Step 3:** Implement. Single pass reduce into `Map<string, acc>`; sort groups by first requested metric desc, nulls last.
+- [ ] **Step 4:** PASS + typecheck; commit `feat(stats): aggregator with group/filter/min`.
+
+### Task 4: JSONL extractors (claude, pi, grok)
+Cites: [U2] model/tokens/tools/mcp/skills per agent (design table [E3]). Reuse: REUSE `fs-utils::collectJsonlFiles,resolvePath`, `skill-usage/parser::extractSkillReads` (pi skills), `skill-usage/cache::computeFingerprint`; ADD `src/stats/rowcache.ts`. Gotchas G4, G6, A2.
+
+**Files:** `src/stats/extract/{claude,pi,grok}.ts`, `src/stats/rowcache.ts`; EXTEND `src/adapters/{claude,pi,grok}.ts` (add `getSessionStats` delegating to extractors); Test: `test/stats-extract-jsonl.test.ts` with fixtures `test/fixtures/stats/{claude,pi,grok}/*.jsonl` (small, hand-written, no real content).
+
+**Interfaces (Produces):**
+- `extractClaudeStats(filePath: string, entry: OtherAgentEntry): AdapterSessionStats` — `project` = `resolveProject(first record cwd)`; `model` = last `message.model`; tokens = sum `message.usage` (`input_tokens`,`output_tokens`,`cache_read_input_tokens`,`cache_creation_input_tokens`; `total = in+out`); `tools` from `tool_use` names; `mcp` via `classifyTool`; `skills` from `Skill` tool_use `input.skill`; `activeMs` via `activeDurationMs`.
+- `extractPiStats(filePath, entry)` — header `cwd`; model from `model_change.modelId` else `message.model`; tokens from `usage.input/output/totalTokens`; tools = `toolCall` names; skills = count of `extractSkillReads(filePath)` by skill.
+- `extractGrokStats(dir, entry)` — `summary.json info.cwd`; model/tokens from `chat_history.jsonl` when present else `null` (A2: if absent, record in task notes and keep `null`).
+- `createRowCache(cacheDir: string): { get(fp: string): AdapterSessionStats | undefined; set(fp: string, row: AdapterSessionStats): void; flush(): Promise<void> }` keyed by `computeFingerprint(path,size,mtimeNs,parserVersion)`; file `0600`.
+
+- [ ] **Step 1: RED tests:** claude fixture with 2 assistant records (model `claude-opus-4`, usage in 10/out 5 and 20/5), tool_use `Bash`, `mcp__slack__post_message`, `Skill{skill:"deploy"}`, cwd symlink -> expect `tokens.in=30,out=10,total=40`, `tools={Bash:1,"mcp__slack__post_message":1,Skill:1}`, `mcp={slack:1}`, `skills={deploy:1}`, `model="claude-opus-4"`; pi fixture with `model_change`, `toolCall read SKILL.md` -> `skills={x:1}`; grok fixture without usage -> `tokens:null`; none of the rows contains a `title` key; second `getSessionStats()` call on unchanged files makes 0 parser calls (spy on extractor) (G6).
+- [ ] **Step 2:** run -> FAIL; commit RED.
+- [ ] **Step 3:** Implement extractors streaming line by line via `splitJsonlLines`; bad line skipped (count in a `warnings` stderr line, never throws).
+- [ ] **Step 4:** PASS + typecheck; also run `bun test test/claude-adapter.test.ts` (no regression); commit `feat(stats): claude/pi/grok session stats`.
+
+### Task 5: SQLite extractors (codex, hermes, zcode, opencode)
+Cites: [U2] same. Reuse: REUSE adapter path resolution already in each adapter; ADD `src/stats/extract/{codex,hermes,zcode,opencode}.ts`. Gotchas G2 (hermes zero rows), A1 (codex rollout cost).
+
+**Files:** the four extractors; EXTEND the four adapters with `getSessionStats`; Test: `test/stats-extract-sqlite.test.ts` building tiny temp DBs with the real column names from design [E3].
+
+**Interfaces (Produces):** each `extractXStats(dbPath: string, entry: AgentEntry, opts?: {since?: string}): AdapterSessionStats[]`:
+- codex: `threads(cwd, model, tokens_used, created_at, updated_at, rollout_path)` -> `tokens={total:tokens_used,...null}`; tools/mcp/skills from the rollout JSONL only if `rolloutTools: true` (default `false` until the T5 benchmark in Step 5 shows < 5 s per 1000 threads; else `null`) (A1).
+- hermes: `sessions(cwd, model, input_tokens, output_tokens, tool_call_count, tool_names, ...)`; token rows with both 0 AND `tool_call_count>0` -> `tokens:null` (recent rows are 0 = not recorded, G2).
+- zcode: `session(directory)`, `message.data.model.modelID`, `tool_usage` table counts; tokens `null`.
+- opencode: `session(directory, model)`, `tokens_input/output/reasoning/cache_*`, `part` rows for tools.
+- Open DBs read-only (`new Database(path,{readonly:true})`), always `close()`; `since` filter in SQL.
+
+- [ ] **Step 1: RED tests** per agent: temp DB fixture -> exact `SessionStats` fields (project via `resolveProject`, model, tokens, tools); hermes zero-token row -> `tokens === null`; zcode `tokens === null`; locked/missing DB -> returns `[]` and one stderr line (no throw); DB opened `readonly` (assert write attempt throws).
+- [ ] **Step 2:** run -> FAIL; commit RED.
+- [ ] **Step 3:** Implement the four extractors.
+- [ ] **Step 4:** PASS + typecheck.
+- [ ] **Step 5:** Benchmark: `OAS_STATS_BENCH=1 bun test test/stats-extract-sqlite.test.ts -t bench` against real `~/.codex/state_5.sqlite` rollouts; record the number in `flow/plans/2026-12-07-dashboard.proof.md`; set `rolloutTools` default by the rule above.
+- [ ] **Step 6: Commit** `feat(stats): codex/hermes/zcode/opencode session stats`.
+
+### Task 6: Quota config + evaluator
+Cites: [U2] "quota". Reuse: EXTEND `src/config/validate.ts::validateConfig`; ADD `src/stats/quota.ts`. Gotcha G9.
+
+**Files:** `src/config/{types,validate}.ts`, `src/stats/quota.ts`; Test: `test/stats-quota.test.ts`.
+
+**Interfaces (Produces):**
+- `oas.config.yaml`: `quota: [{ agent?: string, model?: string, metric: Metric, per: day|week|month, limit: number }]`.
+- `validateConfig` throws `quota[<i>].metric "<x>" is not a known stat` for unknown metric; `limit` must be > 0.
+- `evaluateQuota(rows: SessionStats[], caps: QuotaCap[], now: Date): QuotaStatus[]` with `QuotaStatus = { cap: QuotaCap; used: number | null; ratio: number | null; windowStart: string }`; no caps -> `[]`.
+
+- [ ] **Step 1: RED tests:** unknown metric -> config error naming `"fuel"`; `limit: 0` rejected; tokens cap 1000/week with rows 600 (this week) + 700 (last month) -> `used=600, ratio=0.6`; cap on `agent: claude` ignores pi rows; all-null tokens -> `used:null`.
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** implement. **Step 4:** PASS + typecheck; commit `feat(stats): quota caps from config`.
+
+### Task 7: Collector, snapshot cache, `oas stats` CLI, config coverage
+Cites: [U2][U4] CLI; mockup callouts (data coverage). Reuse: REUSE `core/registry::createRegistry`; EXTEND `bin/oas` command switch (~`bin/oas:991-1106`) and `parseArgs` (`bin/oas:350`); ADD `src/stats/collect.ts`, `src/cli/stats.ts`. Gotchas G6, G8, G13.
+
+**Files:** `src/stats/collect.ts`, `src/cli/stats.ts`, `bin/oas`, `oas.config.yaml`; Tests: `test/stats-collect.test.ts`, `test/cli-stats.test.ts`.
+
+**Interfaces (Produces):**
+- `resolveHostName(config: { host_name?: string }): string` (`config.host_name ?? os.hostname().split(".")[0]`; T8 replaces with D's resolver if D exports one).
+- `collectLocalStats(registry: AdapterRegistry, host: string, opts?: { since?: string }): { rows: SessionStats[]; coverage: Record<string, number> }` — `coverage` key `<agent>:<alias>`; adapter without `getSessionStats` -> coverage `0`; adapter error -> stderr line naming `<agent>:<alias>`, run continues.
+- `writeSnapshot(host: string, rows: SessionStats[], dir?: string): void` / `readSnapshot(host: string, dir?: string): { rows: SessionStats[]; savedAt: string } | null` at `~/.cache/oas/stats/<host>.json`, mode `0600`.
+- `runStats(argv: Record<string,string|number|boolean>, io?: { out(s: string): void; err(s: string): void }): Promise<number>` — flags `--group-by --metric --where --min --since --format json|text|rows --local-only`; `--format rows` prints raw `SessionStats[]` (used by remote pulls, T8); exit 2 on `StatsArgError`; prints per-agent row counts to stderr (G13).
+- `bin/oas`: `oas stats ...` -> `runStats`; help text lists the flags.
+- `oas.config.yaml`: add `claude` entries (`path: ~/.claude` alias `main`; `path: ~/.claude-clipwx` alias `clipwx`) and repair or remove `pi:omo` (`path: ../vendor-omo/...` does not exist: check `ls`; remove entry if still missing).
+
+- [ ] **Step 1: RED tests:** `collectLocalStats` with 2 fake adapters (one without the hook) -> coverage `{ "claude:main": 3, "grok:grok": 0 }`, adapter throwing -> others still returned; snapshot file mode `0o600` and JSON has no `title` key (G8); `runStats` with `{ "group-by": "agent", metric: "sessions", format: "json" }` returns exit 0 and JSON `groups[].key.agent`; `{ "group-by": "a,b,c" }` -> exit 2 and stderr contains `a,b,c` (C12); stdout JSON parses even when adapters print warnings (warnings only on stderr); `oas session list --format json` fixture output unchanged (C15).
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** implement collector, snapshot, CLI, wiring, config edits.
+- [ ] **Step 4:** PASS + typecheck.
+- [ ] **Step 5:** Live: `cd /data/c4t/dev/worktrees/oas-dashboard && bun install --frozen-lockfile && bun bin/oas stats --group-by agent --metric sessions,tokens --format text --local-only` -> prints rows for claude and at least 1 other agent; record output in `flow/plans/2026-12-07-dashboard.proof.md` (DoD D1, D11).
+- [ ] **Step 6: Commit** `feat(stats): oas stats CLI, collector, snapshot cache, claude coverage`.
+
+### Task 8: Multi-machine enrollment (GATED: D merged to `main`)
+Cites: [U3] "enroll across machine stats ... (like currently: main2 main4)". Reuse: REUSE D `src/core/hosts.ts` pull + cache + timeout + quoting (name per D plan; design names it `pullHost`/`pullHostSessions`), ADD `src/stats/hosts.ts`. Gotchas G7, G1 (recursion).
+
+**Precondition step:** `git -C /data/c4t/dev/worktrees/oas-dashboard fetch origin && git merge-base --is-ancestor <D merge sha> main`. D not merged -> STOP this task, ship T1-T7, T9-T12 local-only, report blocked on D (C16).
+
+**Files:** `src/stats/hosts.ts`; Test: `test/stats-hosts.test.ts` with a fake `ssh` executable on PATH (D test pattern).
+
+**Interfaces (Produces):**
+- `collectAllStats(config: Config, registry: AdapterRegistry, opts: { localOnly?: boolean; since?: string }): Promise<{ rows: SessionStats[]; hosts: HostState[]; coverage: Record<string, Record<string, number>> }>`
+- `HostState = { name: string; state: "live" | "stale" | "offline"; savedAt: string | null; error?: string }`
+- Remote call = D pull of `<oas> stats --local-only --format rows --since <s>`; success -> `writeSnapshot`; failure/timeout/invalid JSON -> `readSnapshot` rows with `state:"stale"` (or `offline` and no rows if no snapshot) plus stderr line naming the host (G5, G7).
+- `runStats` default = `collectAllStats` unless `--local-only`; `host` axis becomes meaningful.
+
+- [ ] **Step 1: RED tests:** fake ssh returns rows JSON for main2 -> result contains `host:"main2"` and local host rows; fake ssh argv contains `--local-only` (G1); hanging ssh stub (sleep 30) with `timeout_s: 1` -> returns < 3 s with local rows + stale cache; non-JSON stdout -> host `state:"stale"`, exit 0, local rows intact; quoted argv with `'; touch /tmp/x #` creates no file.
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** implement. **Step 4:** PASS + typecheck.
+- [ ] **Step 5:** add `hosts:` main2 entry to `oas.config.yaml` per D design deploy step 4; commit `feat(stats): enroll remote hosts in stats`.
+
+### Task 9: Dashboard server + config accessor
+Cites: [U1] same stack as slack-board (server + `/healthz`), [U3]. Reuse: REUSE `collectAllStats`/`aggregateStats`/`evaluateQuota`/`parseStatsArgs`; ADD `src/dash/{config,server}.ts`. Gotchas G6, G7, G8, G11, G12.
+
+**Files:** `src/dash/{config,server}.ts`, `bin/oas` (`dash serve`); Test: `test/dash-server.test.ts`, `test/dash-config.test.ts`.
+
+**Interfaces (Produces):**
+- `getDashConfig(): { port: number; host: string }` — the ONLY reader of `OAS_DASH_PORT` / `OAS_DASH_HOST` (defaults `8797`, `127.0.0.1`).
+- `startDash(opts: { port: number; host: string; loadRows: () => Promise<CollectResult>; refreshMs?: number; sha: string; now?: () => Date }): { stop(): void; port: number }`.
+- Routes: `GET /` -> `page.html`; `GET /api/stats?groupBy=&metric=&where=&min=&since=` -> `{ result: StatsResult, hosts: HostView[], quota: QuotaView[], coverage, generatedAt }`; `GET /healthz` -> `{ sha, refreshedAt, ok }`.
+- `HostView = { name; state; chip: string }`, display strings produced by `src/dash/copy.ts` (T10) so the page only renders.
+- Refresh: one in-flight refresh at a time, every `refreshMs` (default 300_000); requests aggregate over the last cached rows (never scan on request). Bad query -> 400 `{error}` naming the bad token.
+
+- [ ] **Step 1: RED tests:** 2 sequential `/api/stats` calls -> `loadRows` called once (G6); `loadRows` that never resolves -> `/api/stats` answers < 1 s from the previous snapshot (G7); response JSON contains no `title` key (recursive key scan) (G8); `/healthz` returns the injected sha (G11); `?groupBy=a,b,c` -> 400; grep test: `process.env.OAS_DASH` appears in `src/dash/config.ts` only (G12).
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** implement on `Bun.serve`; wire `bin/oas dash serve --port --host`. **Step 4:** PASS + typecheck; commit `feat(dash): stats server with background refresh`.
+
+### Task 10: Dev-copy guard + copy module (RED first)
+Cites: [U1] production-ready, no dev explanation (spb Override 13). Reuse: ADD `src/dash/copy.ts`, `test/dash-copy-guard.test.ts`.
+
+**Files:** `src/dash/copy.ts`, `test/dash-copy-guard.test.ts`.
+
+**Interfaces (Produces):** `src/dash/copy.ts` exports every string in the UI-plan copy table plus `hostChip(state: HostState, now: Date): string`, `cellText(cell: Cell, metric: Metric): { text: string; hint?: string }`, `quotaText(status: QuotaStatus): string`.
+
+- [ ] **Step 1: RED tests:** (a) guard: `src/dash/page.html` and `src/dash/copy.ts` do not match `/simulated|TODO|mock|placeholder|coming soon|beta|debug|\bR[1-5]\b|read-only|localStorage|Tip:|How to use/i`; (b) `hostChip({name:"main2",state:"live"},12 min ago)` === `main2 · 12 min ago`; stale 3 h -> `main2 · offline · cached 3 h ago`; (c) `cellText({value:null,partial:false},"tokens")` -> `{text:"n/a",hint:"This agent does not store tokens"}`; partial -> text ends with `~`; (d) `quotaText` unset -> `No cap set`.
+- [ ] **Step 2:** run -> guard (a) FAILS today because `page.html` is absent (file-exists assertion) and (b)-(d) FAIL "not implemented"; commit RED.
+- [ ] **Step 3:** implement `copy.ts`. **Step 4:** (b)-(d) PASS; (a) goes green in T11. Commit `feat(dash): final UI copy module`.
+
+### Task 11: Dashboard page
+Cites: [U1] "similarity to <#C0CQMF7UH16>", [U2][U4][U5]. Reuse: COPY tokens from slack-board `web/page.html:12`; start layout from `/tmp/oas-dash-illustrate/template.html` and delete every simulated field and badge; no new framework.
+
+**Files:** `src/dash/page.html`; Test: `test/dash-page.test.ts`; proof `flow/plans/2026-12-07-dashboard.proof.md`.
+
+**Interfaces:** page calls `GET /api/stats` with the same params as the CLI; renders only server-provided strings (`chip`, cell `text`/`hint`); copy from the UI-plan table.
+
+- [ ] **Step 1: RED test** `test/dash-page.test.ts` using the T9 server with fake `loadRows`: `GET /` returns HTML containing `<title>OAS usage</title>`, `data-style="linear"`, `prefers-color-scheme`, labelled controls (`<label for=` for axis, range), `role="alert"` slot, `aria-live="polite"`; no `<script src=` pointing outside the origin; T10 guard (a) now passes.
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** write `page.html`: top bar (h1, host chips, range select, filter chips), left rail (axis select, stat checkboxes), centre (quota tiles, table with inline bars, empty / loading skeleton / error banner), host-chip popover for coverage; 16 px gutters; table in `overflow-x:auto` container.
+- [ ] **Step 4:** PASS + typecheck + `bun test test/dash-*.test.ts`.
+- [ ] **Step 5 (UI proof, DoD D12):** run `bun bin/oas dash serve --port 8797` in background (`pueue`-free, short-lived), open with `abw`, capture dark + light at 1280 and 390 px for: first screen, empty (`?where=agent=none`), error (stop server mid-load), stale host (fake host in config), no-cap tile; assert 0 console errors; save under `flow/plans/proof/dashboard/`; verify `document.documentElement.scrollWidth <= innerWidth` at 390 px.
+- [ ] **Step 6: Commit** `feat(dash): usage dashboard page`.
+
+### Task 12: Deploy artifacts + docs
+Cites: goal "deployed". Reuse: pattern of slack-board `ops/deploy/deploy.sh` (healthz sha check); ADD `ops/deploy/{oas-dash.sh,ecosystem.oas-dash.cjs}`. Gotchas G10, G11.
+
+**Files:** `ops/deploy/oas-dash.sh`, `ops/deploy/ecosystem.oas-dash.cjs`, `README.md` (stats + dash usage), `_STATE.md` (entry), Test: `test/dash-deploy-script.test.ts`.
+
+**Interfaces:** `oas-dash.sh [--dry-run]`: (1) fail if `8797` or `18799` is bound by another process (`ss -ltnp`); (2) `pm2 startOrReload ops/deploy/ecosystem.oas-dash.cjs` (name `oas-dash`, cwd repo, `bun bin/oas dash serve --port 8797`, env `OAS_DASH_PORT`); `pm2 save`; (3) `tailscale serve --bg --https=18799 http://127.0.0.1:8797`; (4) poll `/healthz` until `sha == git rev-parse --short HEAD` (60 s); (5) print the tailnet URL.
+
+- [ ] **Step 1: RED:** test runs `oas-dash.sh --dry-run` with a fake `ss` reporting 8797 taken -> exit non-zero naming port `8797`; with free ports -> prints the 4 planned commands and exits 0.
+- [ ] **Step 2:** FAIL; commit RED. **Step 3:** implement script + ecosystem file; README sections (usage of `oas stats` flags, `oas dash serve`, `quota:` example, `hosts:` pointer to D docs).
+- [ ] **Step 4:** PASS; commit `feat(dash): pm2 + tailscale deploy script and docs`.
+
+### Task 13: Gates, merge, deploy, live proof, Slack
+Cites: goal words "implement them completely and also deployed and post progress into that slack channel"; [U5]. Reuse: slack-board skill `slack-msg`; AGENTS rule "feature done = merged".
+
+- [ ] **Step 1:** Full suite once: `pueue add -g oas:test -- bash -lc 'cd /data/c4t/dev/worktrees/oas-dashboard && bun run typecheck && bun test'` -> exit 0 (compare failures with `main`; only new failures block).
+- [ ] **Step 2:** Verifier loop (`verifier-loop` skill, @V) on the branch: provide user words ([U1]-[U5] + goal words), DoD list, proof file. Obey rejection; re-ask after every change. Write @V session id into this plan.
+- [ ] **Step 3:** Merge to `main` (`git -C /data/c4t/dev/bhd/open-agent-sessions merge --no-ff feat/oas-dashboard`), re-run `bun test test/stats-*.test.ts test/dash-*.test.ts` on `main`, `git push origin main`. If D is not on `main`: ship without T8 and state it.
+- [ ] **Step 4:** On main4: `cd /data/c4t/dev/bhd/open-agent-sessions && ops/deploy/oas-dash.sh`; then D: `ops/deploy/oas-host.sh bhd-main2` (D script) so main2 serves `stats --local-only --format rows`.
+- [ ] **Step 5 (live proof = DoD D1-D12):** `curl -fsS https://bhd-main4.raven-tuatara.ts.net:18799/healthz` sha == main short sha; abw run of the design's proof step 4 (host chips main4 + main2 with numbers; group by project/agent/model; filter `agent=claude` + min tokens; temp bad host -> stale chip, page loads); `curl .../api/stats?groupBy=agent` has no `title`; CLI vs page equality for `group by agent`; screenshots saved in `flow/plans/proof/dashboard/`.
+- [ ] **Step 6:** `pm2 delete oas-dash-illustrate && pm2 save`; update `_STATE.md` (pm2 `oas-dash`, serve `18799`, removed mockup `8791`); commit `docs: oas-dash live proof`.
+- [ ] **Step 7:** Post progress in the Slack thread `1796628108.817049` (channel #open-agent-sessions) via `slack-msg`: URL, what shipped, proof file path, @V verdict. Post-deploy verifier pass on the live URL.
+
+---
+
+## Self-review
+- **Spec coverage:** [U1] T9, T11, T12 (tokens, stack, deploy); [U2] T1-T7, T11; [U3] T7 (host name), T8; [U4] T3, T7, T11; [U5] T7 (CLI feature), T13 (mockup retired); gotchas G1 T11, G2 T3/T5, G3 T2, G4 T2, G5 T2, G6 T4/T9, G7 T8/T9, G8 T4/T7/T9, G9 T6, G10 T12, G11 T9/T12, G12 T9, G13 T7; assumptions A1 T5 benchmark, A2 T4, A3 T12 step (tailscale serve permission) checked in T13 step 4.
+- **Type consistency:** `SessionStats`, `StatsQuery`, `Cell`, `StatsResult`, `QuotaStatus`, `HostState`, `HostView` names are defined once (T1, T6, T8, T9) and reused verbatim.
+- **Plan size vs spec:** tasks carry signatures, assertions, and exact values only.
+- **Open items:** none that intentions or the design do not answer; D dependency is explicit (T8 gate, C16).
