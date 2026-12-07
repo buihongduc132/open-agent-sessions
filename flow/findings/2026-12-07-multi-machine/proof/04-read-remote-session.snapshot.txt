@@ -1,0 +1,5 @@
+$ bash -c cd /tmp/oas-proof/local && bun /data/c4t/dev/worktrees/oas-multi-machine/bin/oas session read --session hermes:hermes:746ebfa6-36e3-4b8e-ae18-dfe875712afb --host main2 --last 2 --format json | bun -e 'const d=JSON.parse(await Bun.stdin.text());const m=d.messages||[];console.log(JSON.stringify({id:d.id||d.session?.id,agent:d.agent||d.session?.agent,title:d.title||d.session?.title,messages:m.length,roles:m.map(x=>x.role),parts_chars:m.map(x=>JSON.stringify(x.parts).length)}))'
+--- stdout
+{"id":"746ebfa6-36e3-4b8e-ae18-dfe875712afb","agent":"hermes","title":"Set up cursor bot workspace #20","messages":1,"roles":["user"],"parts_chars":[51483]}
+--- stderr
+--- exit 0
