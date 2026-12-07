@@ -27,8 +27,26 @@ export interface OtherAgentEntry extends BaseAgentEntry {
 
 export type AgentEntry = OpenCodeAgentEntry | OtherAgentEntry;
 
+/** Remote machine queried over ssh (oas-multi-machine T1). */
+export interface HostEntry {
+  /** Display name, tagged on rows as `host`. Unique; not "local"; not Config.host_name. */
+  name: string;
+  /** ssh destination (alias or user@host). Non-empty. */
+  ssh: string;
+  /** Absolute path of the remote oas binary. Required, non-empty [G2]. */
+  oas: string;
+  /** Default true. */
+  enabled: boolean;
+  /** Per-host timeout in seconds. Default 120 (DEFAULT_HOST_TIMEOUT_S). */
+  timeout_s: number;
+}
+
 export interface Config {
   agents: AgentEntry[];
+  /** Other machines to pull from. Undefined when key absent or empty. */
+  hosts?: HostEntry[];
+  /** Name of THIS machine; default os.hostname(). */
+  host_name?: string;
 }
 
 export interface OpenCodeStorageDefaults {
