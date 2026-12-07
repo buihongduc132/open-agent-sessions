@@ -20,7 +20,7 @@ Cite key: [U1] "make oas to have the multiple machine feat (like atuin)". [U2] "
 - Snippet ≤ 500 chars = first user text + last assistant text, secret-pattern redacted; no embeddings, no bodies copied [Q1] [U2]
 - Remote call flags stay v1: ssh `-o BatchMode=yes -o ConnectTimeout=5`, `--local-only` on every remote call [U1]
 - list/search default = zero ssh calls; `--fresh` = v1 behaviour unchanged [Q3] [G6] [U2]
-- Cron marker `# oas-sync`, interval 10 min, installed idempotently; line wrapped in `flock -n ~/.cache/oas/sync.lock` so overlapping runs skip [Q3] [G5] [U2]
+- Cron marker `# oas-sync`, interval 10 min, installed idempotently; line = `PATH=<dir of abs bun>:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock <abs oas> sync`, so cron's minimal PATH finds bun and an overlapping run skips with exit 0; schedule script runs `mkdir -p -m 0700 ~/.cache/oas` (local or via ssh) before installing; output goes to `~/.cache/oas/sync.log` (not /dev/null), so failures are visible [Q3] [G5] [U2]
 - `~/.cache/oas/snippets.json`: temp-file + rename, mode 0600, dir 0700 (same as replica) [G1] [G2] [U2]
 - One sync run reads at most `SNIPPET_CAP = 200` new snippets per host call; the rest fill on the next run, so a first sync always ends inside host `timeout_s` (120 s) [U2]
 - Replica path accepts `--agent --alias --q --text --last --since --until --limit --host --format`; rejects `--roots-only --sub-only --children-of` (replica rows carry no parent id) [U2]
@@ -52,6 +52,7 @@ Binary checks, user-observable [U2] [U1-goal]:
 - [ ] D9: `oas --version` on main2 equals the merged `main` SHA [U1-goal]
 - [ ] D10: README has an index-sync section (sync, `--fresh`, cron, body-not-synced) [U2]
 - [ ] D12: `oas session list --last 1d --format json` on main4 returns only rows with `updated_at` in the last day, and `--roots-only` exits 1 with `--roots-only needs live data, add --fresh` [U2]
+- [ ] D14: the installed cron line, run under `env -i HOME=$HOME /bin/sh -c '<line command>'` on main4 AND main2, exits 0 and refreshes `index/<host>.json` `ts` (proves cron PATH finds bun); on a box with no `~/.cache/oas`, the schedule script creates it mode 700 first [G5] [U2]
 - [ ] D13: first `oas sync` with an empty snippet cache finishes under 120 s and a second run completes the rest; `snippets.json` mode 600 [U2]
 - [ ] D11: Slack thread 1796628150.324099 has a progress post with D2/D3/D4/D5 results, posted only after verifier PASS + merge + deploy [U1-goal]
 
@@ -83,9 +84,12 @@ Worst first; each maps to a DoD check [U2]:
 | C14 | `--last/--since/--until` on replica list | rows filtered by `updated_at` | T4 | D12 |
 | C15 | `--roots-only/--sub-only/--children-of` on replica list | exit 1, `<flag> needs live data, add --fresh` | T4 | D12 |
 | C16 | First sync, 1000+ sessions | snippets capped per run, cache saved per batch, replica written inside 120 s | T2 | D13 |
-| C17 | Cron sync overlaps manual sync | second run skips (flock), snippets.json never partial | T7 | D13 |
+| C17 | Cron sync overlaps manual sync | second run skips (flock `-E 0`, exit 0), snippets.json never partial | T7 | D13 |
+| C18 | Cron runs with minimal PATH (no `~/.bun/bin`) | line sets PATH to bun dir, sync works under `env -i` | T7 | D14 |
+| C19 | Fresh box, no `~/.cache/oas` | schedule script creates dir 0700 before install, flock can create lock | T7 | D14 |
 
-## UI plan: none — CLI only (text/json output). User-visible strings are final text, pinned in tests:
+## UI plan
+None, CLI only (text/json output). User-visible strings are final text, pinned in tests:
 | Where | Final text | End-user meaning |
 |---|---|---|
 | sync ok line | `<host>: synced <N> rows in <X>s` | index of that box refreshed |
@@ -179,8 +183,8 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 ### Task 7: Scheduled sync in deploy [U2] [G5] [U1-goal]
 **Files:** Create `ops/deploy/oas-sync-schedule.sh`; Modify `ops/deploy/oas-host.sh` (call it for the remote after the sha check, and for local); Test `test/index-deploy.test.ts`
 **Interfaces:**
-- Produces: `oas-sync-schedule.sh [ssh-host]` (no arg = local) installs `*/10 * * * * flock -n $HOME/.cache/oas/sync.lock <abs oas> sync >/dev/null 2>&1 # oas-sync` replacing any line containing `# oas-sync`
-- [ ] **Step 1: Failing tests** (PATH shims for `crontab` + `ssh`): `installs one marker line`, `run twice → exactly one line`, `existing unrelated cron lines preserved`, `installed line starts with flock -n and the lock path`, `second process started while the first holds the lock exits 0 without running sync`, `remote form runs crontab via ssh with BatchMode`, `oas-host.sh invokes the schedule script for remote and local`
+- Produces: `oas-sync-schedule.sh [ssh-host]` (no arg = local) first `mkdir -p -m 0700 $HOME/.cache/oas` (local, or via ssh for the remote form), resolves abs `oas` and abs `bun` (`command -v`, fail loud if missing), then installs `*/10 * * * * PATH=<bun dir>:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock <abs oas> sync >>$HOME/.cache/oas/sync.log 2>&1 # oas-sync` replacing any line containing `# oas-sync`
+- [ ] **Step 1: Failing tests** (PATH shims for `crontab` + `ssh`): `installs one marker line`, `run twice → exactly one line`, `existing unrelated cron lines preserved`, `installed line contains flock -n -E 0 and the lock path`, `installed line sets PATH containing the bun dir`, `installed line does not redirect to /dev/null`, `second process started while the first holds the lock exits 0 (via -E 0, not 1) without running sync`, `fresh HOME without .cache/oas: script creates dir mode 0700 before crontab install`, `installed line run under env -i with shim bun on the line's PATH only → sync runs (exit 0)`, `missing bun → script exits 1 with message, no crontab change`, `remote form runs crontab via ssh with BatchMode`, `oas-host.sh invokes the schedule script for remote and local`
 - [ ] **Step 2: Run** → FAIL
 - [ ] **Step 3: Implement** `crontab -l 2>/dev/null | grep -v '# oas-sync' ; echo line` piped to `crontab -`
 - [ ] **Step 4: Run** `bun test test/index-deploy.test.ts test/hosts-deploy-script.test.ts` → PASS
@@ -198,6 +202,7 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 - Spec coverage: Q1 T1; Q2 T2+T3; Q3 T4+T5+T7; Q4 T6; G1 T3; G2 T1; G3 T4; G4 T3; G5 T7; G6 T4; G7 T4 (added: v1 live pull would overwrite a full replica with a partial list, so replica gets its own dir; deviates from design Q2 "existing cache file" wording).
 - Types: `SessionSummary.snippet/synced_at` defined T1, used T2-T4; `defaultReplicaDir` T3 used T4/T5.
 - Embeddings excluded per [Q1]; no UI.
+- Round-2 closure: R2-F1 T7 PATH in cron line + abs bun + log file, C18/D14 env -i test; R2-F2 T7 `flock -n -E 0` (test matches), mkdir -p 0700 in schedule script, C19/D14. UI plan heading tidied. Cite-strip: all cite [U2]/[G5].
 - Round-1 closure: R1-F1 T3 warn-on-missing-key; R1-F2 T2 cap + per-batch save, C16/D13; R1-F3 T4 apply time flags, reject parent flags, C14/C15/D12; R1-F4 T2 atomic 0600 + T7 flock, C17; R1-F5 Global Constraints size/split + NO SPLIT line; R1-F6 UI copy rewritten. Cite-strip: every added item cites [U2] or [G1]/[U1-goal]; nothing uncited added.
 
 ## spb-gotcha-and-strip-loop
