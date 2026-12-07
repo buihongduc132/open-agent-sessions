@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en" data-style="linear">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OAS usage</title>
+<style>
+:root{--bg:#ffffff;--fg:#1b1c1f;--muted:#5d6068;--panel:#f6f6f7;--card:#ffffff;--line:#e3e4e8;--line2:#c9cbd2;--accent:#5e6ad2;--accent-fg:#ffffff;--accent-soft:rgba(94,106,210,.14);--ok:#1f8a3b;--warn:#b27a00;--fail:#d0383d;--radius:8px;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#010102;--fg:#f7f8f8;--muted:#a3a8b1;--panel:#0f1011;--card:#141516;--line:#23252a;--line2:#34343a;--accent:#5e6ad2;--accent-fg:#ffffff;--accent-soft:rgba(94,106,210,.18);--ok:#4cc26a;--warn:#e2a336;--fail:#f2555a}}
+:root[data-theme="dark"]{--bg:#010102;--fg:#f7f8f8;--muted:#a3a8b1;--panel:#0f1011;--card:#141516;--line:#23252a;--line2:#34343a;--accent:#5e6ad2;--accent-fg:#ffffff;--accent-soft:rgba(94,106,210,.18);--ok:#4cc26a;--warn:#e2a336;--fail:#f2555a}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.45 var(--font);min-height:100vh}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:16px;margin:0;font-weight:650;letter-spacing:-.01em}
+main{padding:16px;max-width:1200px;margin:0 auto}
+.row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin-bottom:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:var(--card);border:1px solid var(--line2);border-radius:99px;padding:3px 10px;font-size:12px;color:var(--fg)}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-fg)}
+.chip.live::before,.chip.stale::before,.chip.offline::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;background:var(--ok)}
+.chip.stale::before{background:var(--warn)}
+.chip.offline::before{background:var(--fail)}
+.field{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+select{background:var(--card);border:1px solid var(--line2);border-radius:var(--radius);padding:5px 8px;color:var(--fg)}
+fieldset{border:1px solid var(--line);border-radius:var(--radius);padding:6px 10px;margin:0}
+legend{font-size:12px;color:var(--muted);padding:0 4px}
+.metrics{display:flex;flex-wrap:wrap;gap:4px 14px}
+.metrics label{display:flex;gap:6px;align-items:center;font-size:13px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:10px 12px;font-variant-numeric:tabular-nums}
+.tile .meter{height:6px;border-radius:3px;background:var(--line);margin-top:8px;overflow:hidden}
+.tile .meter>div{height:100%;background:var(--accent)}
+.tile.hot .meter>div{background:var(--warn)}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);background:var(--card)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:7px 12px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child,th.axis,td.axis{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+tfoot td{font-weight:650;background:var(--panel)}
+td[title]{cursor:help;text-decoration:underline dotted var(--line2)}
+.muted{color:var(--muted)}
+#result-count{font-size:12px;color:var(--muted);margin:0 0 6px}
+#error-banner{display:flex;gap:12px;align-items:center;background:var(--accent-soft);border:1px solid var(--fail);border-radius:var(--radius);padding:8px 12px;margin-bottom:12px}
+#error-banner[hidden],#empty-state[hidden]{display:none}
+#error-banner button{background:var(--card);border:1px solid var(--line2);border-radius:var(--radius);padding:4px 10px}
+#empty-state{padding:24px;text-align:center;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+<h1>OAS usage</h1>
+<div id="host-chips" class="chips" aria-label="Machines"></div>
+</header>
+<main>
+<div id="error-banner" role="alert" hidden><span id="error-text"></span><button type="button" id="retry-btn">Try again</button></div>
+<div class="row">
+<div class="field"><label for="axis-select">Group by</label><select id="axis-select"></select></div>
+<div class="field"><label for="axis2-select">Then by</label><select id="axis2-select"></select></div>
+<fieldset><legend>Stats</legend><div id="metric-list" class="metrics"></div></fieldset>
+</div>
+<div id="filter-chips" class="chips row" aria-label="Filters"></div>
+<div id="quota-tiles" class="tiles"></div>
+<p id="result-count" aria-live="polite"></p>
+<div class="tablewrap"><table id="stats-table"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>
+<div id="empty-state" hidden></div>
+</main>
+<script>
+(function () {
+  var AXES = ["project", "agent", "model", "host"];
+  var METRICS = ["sessions", "messages", "tokens", "duration", "tools", "mcp", "skills"];
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { groupBy: ["agent"], metric: ["sessions", "tokens"], where: {} };
+  var last = null;
+  var built = false;
+
+  function readUrl() {
+    var p = new URLSearchParams(location.search);
+    if (p.get("groupBy")) state.groupBy = p.get("groupBy").split(",").filter(Boolean).slice(0, 2);
+    if (p.get("metric")) state.metric = p.get("metric").split(",").filter(Boolean);
+    if (p.get("where")) {
+      p.get("where").split(";").forEach(function (part) {
+        var i = part.indexOf("=");
+        if (i > 0) state.where[part.slice(0, i)] = part.slice(i + 1).split(",").filter(Boolean);
+      });
+    }
+  }
+  function toParams() {
+    var p = new URLSearchParams();
+    p.set("groupBy", state.groupBy.join(","));
+    p.set("metric", state.metric.join(","));
+    var w = Object.keys(state.where).filter(function (k) { return state.where[k].length; })
+      .map(function (k) { return k + "=" + state.where[k].join(","); });
+    if (w.length) p.set("where", w.join(";"));
+    return p;
+  }
+  function el(tag, text, cls) {
+    var n = document.createElement(tag);
+    if (text !== undefined) n.textContent = text;
+    if (cls) n.className = cls;
+    return n;
+  }
+  function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); }
+
+  function load() {
+    var qs = toParams().toString();
+    history.replaceState(null, "", "?" + qs);
+    return fetch("/api/stats?" + qs, { cache: "no-store" }).then(function (r) {
+      return r.json().then(function (body) {
+        if (!r.ok) throw new Error(body && body.error ? body.error : "HTTP " + r.status);
+        return body;
+      });
+    }).then(function (body) {
+      last = body;
+      $("error-banner").hidden = true;
+      render(body);
+    }).catch(function (e) {
+      var copy = last && last.copy;
+      $("error-text").textContent = (copy ? copy.errorBanner : "Could not load stats") + ": " + e.message;
+      $("error-banner").hidden = false;
+    });
+  }
+
+  function buildControls(copy) {
+    var a1 = $("axis-select"), a2 = $("axis2-select");
+    AXES.forEach(function (a) {
+      var o = el("option", copy.axisLabels[a]); o.value = a; a1.appendChild(o);
+      var o2 = el("option", copy.axisLabels[a]); o2.value = a; a2.appendChild(o2);
+    });
+    var none = el("option", "None"); none.value = ""; a2.insertBefore(none, a2.firstChild);
+    a1.addEventListener("change", function () { state.groupBy = [a1.value].concat(a2.value && a2.value !== a1.value ? [a2.value] : []); load(); });
+    a2.addEventListener("change", function () { state.groupBy = [a1.value].concat(a2.value && a2.value !== a1.value ? [a2.value] : []); load(); });
+    var list = $("metric-list");
+    METRICS.forEach(function (m) {
+      var lab = el("label"); var cb = document.createElement("input");
+      cb.type = "checkbox"; cb.value = m;
+      cb.addEventListener("change", function () {
+        var on = METRICS.filter(function (x) { var c = list.querySelector('input[value="' + x + '"]'); return c && c.checked; });
+        state.metric = on.length ? on : ["sessions"];
+        load();
+      });
+      lab.appendChild(cb); lab.appendChild(document.createTextNode(copy.metricLabels[m]));
+      list.appendChild(lab);
+    });
+    built = true;
+  }
+  function syncControls() {
+    $("axis-select").value = state.groupBy[0];
+    $("axis2-select").value = state.groupBy[1] || "";
+    METRICS.forEach(function (m) {
+      var c = $("metric-list").querySelector('input[value="' + m + '"]');
+      if (c) c.checked = state.metric.indexOf(m) >= 0;
+    });
+  }
+
+  function renderChips(body) {
+    var box = $("filter-chips"); clear(box);
+    var axis = state.groupBy[0];
+    var active = state.where[axis] || [];
+    var seen = {};
+    function chip(value, pressed) {
+      var b = el("button", value, "chip"); b.type = "button"; b.setAttribute("aria-pressed", pressed ? "true" : "false");
+      b.addEventListener("click", function () {
+        var cur = state.where[axis] || [];
+        state.where[axis] = pressed ? cur.filter(function (v) { return v !== value; }) : cur.concat([value]);
+        if (!state.where[axis].length) delete state.where[axis];
+        load();
+      });
+      box.appendChild(b);
+    }
+    active.forEach(function (v) { seen[v] = 1; chip(v, true); });
+    body.table.rows.forEach(function (r) { var v = r.keyText[0]; if (!seen[v] && v !== "n/a") { seen[v] = 1; chip(v, false); } });
+  }
+
+  function renderQuota(body) {
+    var box = $("quota-tiles"); clear(box);
+    if (!body.quota.length) { box.appendChild(el("div", body.copy.quotaUnset, "tile muted")); return; }
+    body.quota.forEach(function (q) {
+      var t = el("div", undefined, "tile" + (q.status.ratio !== null && q.status.ratio >= 0.9 ? " hot" : ""));
+      t.appendChild(el("div", q.text));
+      var m = el("div", undefined, "meter"), fill = el("div");
+      fill.style.width = Math.min(100, Math.round((q.status.ratio || 0) * 100)) + "%";
+      m.appendChild(fill); t.appendChild(m); box.appendChild(t);
+    });
+  }
+
+  function cell(tag, c, cls) {
+    var n = el(tag, c.text, cls);
+    if (c.hint) n.title = c.hint;
+    return n;
+  }
+  function renderTable(body) {
+    var tb = body.table, tbl = $("stats-table");
+    var head = tbl.tHead, bodyEl = tbl.tBodies[0], foot = tbl.tFoot;
+    clear(head); clear(bodyEl); clear(foot);
+    var hr = el("tr");
+    tb.columns.forEach(function (c) { hr.appendChild(el("th", c.label, c.kind === "axis" ? "axis" : "")); });
+    head.appendChild(hr);
+    var nAxes = tb.columns.filter(function (c) { return c.kind === "axis"; }).length;
+    tb.rows.forEach(function (r) {
+      var tr = el("tr");
+      r.keyText.forEach(function (k) { tr.appendChild(el("td", k, "axis")); });
+      r.cells.forEach(function (c) { tr.appendChild(cell("td", c)); });
+      bodyEl.appendChild(tr);
+    });
+    var fr = el("tr");
+    for (var i = 0; i < nAxes; i++) fr.appendChild(el("td", i === 0 ? "Total" : "", "axis"));
+    tb.totals.forEach(function (c) { fr.appendChild(cell("td", c)); });
+    foot.appendChild(fr);
+    var empty = tb.rows.length === 0;
+    $("empty-state").hidden = !empty;
+    $("empty-state").textContent = empty ? body.copy.emptyTable : "";
+    foot.hidden = empty;
+  }
+
+  function render(body) {
+    if (!built) buildControls(body.copy);
+    syncControls();
+    $("retry-btn").textContent = body.copy.retryLabel;
+    var box = $("host-chips"); clear(box);
+    body.hosts.forEach(function (h) { box.appendChild(el("span", h.chip, "chip " + h.state)); });
+    renderChips(body);
+    renderQuota(body);
+    renderTable(body);
+    var n = body.result.sessionCount;
+    $("result-count").textContent = n + (n === 1 ? " session" : " sessions");
+  }
+
+  $("retry-btn").addEventListener("click", load);
+  readUrl();
+  load();
+})();
+</script>
+</body>
+</html>
