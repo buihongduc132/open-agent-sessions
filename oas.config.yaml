@@ -30,11 +30,6 @@ agents:
     enabled: true
 
   - agent: pi
-    alias: omo
-    enabled: true
-    path: ../vendor-omo/global_profiles/pi/agent/sessions
-
-  - agent: pi
     alias: pi
     enabled: true
 

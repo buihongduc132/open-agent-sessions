@@ -1,5 +1,6 @@
 import { AgentEntry, AgentKind } from "../config/types";
 import type { SimilarSessionResult } from "../similarity/search";
+import type { AdapterSessionStats } from "../stats/types";
 
 export type SessionStorageKind = "db" | "jsonl" | "other";
 
@@ -137,6 +138,8 @@ export interface Adapter {
    * @param topK Maximum results to return. Default: 5.
    */
   findSimilarSessions?(sessionId: string, topK?: number): Promise<SimilarSessionResult[]>;
+  /** oas-dashboard: optional metadata-only stats rows (no title, no text). Absent = agent reports no stats. */
+  getSessionStats?(): AdapterSessionStats[];
 
   /** Release resources (e.g. close SQLite handles). No-op if resources are injected. */
   destroy?(): void;
@@ -170,6 +173,8 @@ export interface AdapterHandle {
   forkSession?(sourceSessionId: string, destAgent: string, destAlias: string): Promise<ForkResult>;
   /** Optional — only present when the adapter supports similarity search (REQ-SIM-03). */
   findSimilarSessions?(sessionId: string, topK?: number): Promise<SimilarSessionResult[]>;
+  /** oas-dashboard: optional metadata-only stats rows (no title, no text). Absent = agent reports no stats. */
+  getSessionStats?(): AdapterSessionStats[];
 }
 
 export interface AdapterRegistry {

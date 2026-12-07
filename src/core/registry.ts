@@ -160,6 +160,9 @@ function buildHandle(
         return normalized;
       });
     },
+    getSessionStats: adapter.getSessionStats
+      ? () => adapter.getSessionStats!()
+      : undefined,
     searchSessions: adapter.searchSessions
       ? async (query: SearchQuery) => adapter.searchSessions!(query)
       : undefined,

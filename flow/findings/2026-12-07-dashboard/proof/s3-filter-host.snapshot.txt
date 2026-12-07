@@ -1,0 +1,55 @@
+- banner
+  - heading "OAS usage" [level=1, ref=e3356]
+  - generic "Machines"
+    - StaticText "bhd-main4 · just now"
+    - StaticText "ghost-host · offline · cached 2 d ago"
+- main
+  - LabelText
+    - StaticText "Group by"
+  - combobox "Group by" [expanded=false, ref=e3357]: Host
+    - MenuListPopup
+      - option "Project" [ref=e3360]
+      - option "Agent" [ref=e3361]
+      - option "Model" [ref=e3362]
+      - option "Host" [selected, ref=e3363]
+  - LabelText
+    - StaticText "Then by"
+  - combobox "Then by" [expanded=false, ref=e3358]: None
+    - MenuListPopup
+      - option "None" [selected, ref=e3364]
+      - option "Project" [ref=e3365]
+      - option "Agent" [ref=e3366]
+      - option "Model" [ref=e3367]
+      - option "Host" [ref=e3368]
+  - group "Stats"
+    - Legend
+      - StaticText "Stats"
+    - generic
+      - checkbox "Sessions" [checked=true, ref=e3369]
+      - checkbox "Messages" [checked=false, ref=e3370]
+      - checkbox "Tokens" [checked=true, ref=e3371]
+      - checkbox "Active time" [checked=false, ref=e3372]
+      - checkbox "Tool calls" [checked=false, ref=e3373]
+      - checkbox "MCP calls" [checked=false, ref=e3374]
+      - checkbox "Skill calls" [checked=false, ref=e3375]
+  - button "ghost-host" [ref=e3359]
+  - generic
+    - StaticText "2.1M / 5B tokens this day"
+    - StaticText "194 / 2000 sessions this week"
+  - paragraph
+    - StaticText "2 sessions"
+  - table
+    - rowgroup
+      - row
+        - columnheader "Host" [ref=e3379]
+        - columnheader "Sessions" [ref=e3380]
+        - columnheader "Tokens" [ref=e3381]
+    - row
+      - cell "ghost-host" [ref=e3376]
+      - cell "2" [ref=e3377]
+      - cell "13.3k" [ref=e3378]
+    - rowgroup
+      - row
+        - cell "Total" [ref=e3382]
+        - cell "2" [ref=e3383]
+        - cell "13.3k" [ref=e3384]

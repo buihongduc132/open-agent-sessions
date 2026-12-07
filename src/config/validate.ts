@@ -6,6 +6,7 @@ import {
   OpenCodeStorageMode,
 } from "./types";
 
+import { validateQuotaCaps } from "../stats/quota";
 import { AGENT_ORDER, SUPPORTED_AGENTS } from "../core/constants";
 import { validateHosts } from "./hosts";
 
@@ -26,9 +27,12 @@ export function validateConfig(raw: unknown): Config {
   const rawRecord = raw as Record<string, unknown>;
   const hostName = validateHostName(rawRecord.host_name);
   const hosts = validateHosts(rawRecord.hosts, hostName);
-  const hostFields: Pick<Config, "hosts" | "host_name"> = {};
+  const hostFields: Pick<Config, "hosts" | "host_name" | "quota"> = {};
   if (hosts !== undefined) hostFields.hosts = hosts;
   if (hostName !== undefined) hostFields.host_name = hostName;
+  if (rawRecord.quota !== undefined && rawRecord.quota !== null) {
+    hostFields.quota = validateQuotaCaps(rawRecord.quota);
+  }
 
   const agentsRaw = rawRecord.agents;
   if (agentsRaw === undefined) {

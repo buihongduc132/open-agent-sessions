@@ -1,3 +1,5 @@
+import type { QuotaCap } from "../stats/types";
+
 export type AgentKind = "opencode" | "codex" | "claude" | "hermes" | "gemini" | "antigravity" | "pi" | "zcode" | "grok";
 
 export type OpenCodeStorageMode = "auto" | "db" | "jsonl";
@@ -43,9 +45,11 @@ export interface HostEntry {
 
 export interface Config {
   agents: AgentEntry[];
+  /** oas-dashboard: quota caps (validated by validateQuotaCaps). */
+  quota?: QuotaCap[];
   /** Other machines to pull from. Undefined when key absent or empty. */
   hosts?: HostEntry[];
-  /** Name of THIS machine; default os.hostname(). */
+  /** Name of THIS machine in stats rows; default os.hostname() short. */
   host_name?: string;
 }
 

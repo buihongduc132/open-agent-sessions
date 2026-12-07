@@ -26,6 +26,7 @@ import { findSimilarSessions, type SimilarSessionResult } from "../similarity/se
 import { errorMessage } from "../core/utils";
 import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
+import { extractOpencodeStatsFromDb } from "../stats/extract/opencode";
 import { readTextFile, sortByIsoDesc } from "./fs-utils";
 
 // Expected schema for validation
@@ -184,6 +185,7 @@ function createDbAdapter(
 
   return {
     version: "1.0.0", // TODO: Replace with actual version from package.json or similar
+    getSessionStats: () => extractOpencodeStatsFromDb(db, entry),
     listSessions: () => listSessionsFromDb(db, entry, cwd, label),
     listSessionsByTimeRange: (options: TimeRangeOptions) =>
       listSessionsByTimeRangeFromDb(db, entry, cwd, options, label),

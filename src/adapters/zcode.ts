@@ -43,6 +43,7 @@ import {
 import type { SimilarSessionResult } from "../similarity/search";
 import { sortByIsoDesc } from "./fs-utils";
 import { createLabel } from "./label";
+import { extractZcodeStatsFromDb } from "../stats/extract/zcode";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -162,6 +163,7 @@ function buildZcodeAdapter(
 
   return {
     version: "1.0.0",
+    getSessionStats: () => extractZcodeStatsFromDb(db, entry),
 
     listSessions: (): SessionSummary[] => {
       const rows = db

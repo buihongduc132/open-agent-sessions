@@ -37,6 +37,8 @@ import {
   splitJsonlLines,
 } from "./fs-utils";
 import type { OtherAgentEntry } from "../config/types";
+import { adapterRowCache, multiFileFingerprint, statsWithCache } from "../stats/extract/common";
+import { extractGrokStats } from "../stats/extract/grok";
 import type {
   Adapter,
   ForkResult,
@@ -54,8 +56,12 @@ import { errorMessage } from "../core/utils";
 
 /** Options for the grok adapter. sessionsDir overrides the default ~/.grok/sessions root. */
 export type GrokAdapterOptions = {
+  /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
+  statsCacheDir?: string;
   /** Sessions root (encoded-cwd groups). Defaults to ~/.grok/sessions */
   sessionsDir?: string;
+  /** Alias of sessionsDir (same option name as the other adapters). */
+  defaultPath?: string;
   /** Home directory used when resolving the default ~/.grok/sessions path */
   homeDir?: string;
 };
@@ -180,6 +186,21 @@ function buildGrokAdapter(
       }
     },
 
+    getSessionStats: () => {
+      try {
+        const dirs = collectSessionDirs(rootPath);
+        const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
+        return statsWithCache(
+          dirs,
+          (dir) => extractGrokStats(dir, entry),
+          cache,
+          (dir) => multiFileFingerprint(dir, [join(dir, "summary.json"), join(dir, "chat_history.jsonl")]),
+        );
+      } catch (error) {
+        throwLabeled(label, error);
+      }
+    },
+
     searchSessions: (query: SearchQuery): SessionSummary[] => {
       try {
         const results: SessionSummary[] = [];
@@ -259,7 +280,7 @@ function resolveGrokPath(entry: GrokAgentEntry, options: GrokAdapterOptions): st
     (typeof process.env.GROK_HOME === "string" && process.env.GROK_HOME.trim().length > 0
       ? process.env.GROK_HOME
       : join(homedir(), ".grok"));
-  const raw = entryPath ?? options.sessionsDir ?? join(grokHome, "sessions");
+  const raw = entryPath ?? options.sessionsDir ?? options.defaultPath ?? join(grokHome, "sessions");
   const resolved = resolvePath(raw);
   const stat = safeStat(resolved);
   if (!stat) {

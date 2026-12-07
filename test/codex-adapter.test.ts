@@ -613,3 +613,16 @@ describe("codex adapter", () => {
     });
   });
 });
+
+describe("codex adapter: getSessionStats hook (oas-dashboard item 15)", () => {
+  test("exposes getSessionStats for a threads db path", () => {
+    const dir = mkdtempSync(join(tmpdir(), "oas-codex-stats-"));
+    const adapter = createCodexAdapter({
+      agent: "codex",
+      alias: "work",
+      enabled: true,
+      path: join(dir, "state_5.sqlite"),
+    });
+    expect(typeof adapter.getSessionStats).toBe("function");
+  });
+});

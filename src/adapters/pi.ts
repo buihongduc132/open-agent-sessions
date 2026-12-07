@@ -4,6 +4,8 @@ import { basename, join } from "node:path";
 import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
 import { OtherAgentEntry } from "../config/types";
+import { adapterRowCache, statsWithCache } from "../stats/extract/common";
+import { extractPiStats } from "../stats/extract/pi";
 import {
   Adapter,
   ForkResult,
@@ -31,6 +33,8 @@ import {
 } from "./fs-utils";
 
 export type PiAdapterOptions = {
+  /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
+  statsCacheDir?: string;
   defaultPath?: string;
   configDir?: string;
   homeDir?: string;
@@ -125,6 +129,19 @@ function buildPiAdapter(
           throw new Error(message);
         }
         throw new Error(`${label} ${message}`);
+      }
+    },
+    getSessionStats: () => {
+      const label = createLabel(entry);
+      try {
+        const rootPath = resolvePiPath(entry, options);
+        // One stats row per JSONL file (a real pi session), not per slug directory.
+        const files = collectSessionDirs(rootPath).flatMap((dirPath) => collectJsonlFiles(dirPath));
+        const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
+        return statsWithCache(files, (f) => extractPiStats(f, entry), cache);
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
       }
     },
     searchSessions: (query: SearchQuery): SessionSummary[] => {

@@ -300,3 +300,39 @@ describe("open code storage resolution", () => {
     expect(resolved.path).toBe("/jsonl");
   });
 });
+
+describe("config loader: oas-dashboard quota + host_name carry-through (T6, T7)", () => {
+  test("quota caps and host_name survive validateConfig with agents present", () => {
+    const config = parseConfigText(
+      [
+        "host_name:   main4  ",
+        "quota:",
+        "  - agent: claude",
+        "    metric: tokens",
+        "    per: week",
+        "    limit: 5000000",
+        "agents:",
+        "  - agent: claude",
+        "    alias: main",
+        "    enabled: true",
+        "    path: /tmp/x",
+        "",
+      ].join("\n"),
+    );
+    expect(config.host_name).toBe("main4");
+    expect(config.quota).toEqual([{ agent: "claude", metric: "tokens", per: "week", limit: 5000000 }]);
+    expect(config.agents.length).toBe(1);
+  });
+
+  test("quota and host_name survive when agents key is absent", () => {
+    const config = parseConfigText("host_name: main2\nquota:\n  - metric: sessions\n    per: day\n    limit: 3\n");
+    expect(config.host_name).toBe("main2");
+    expect(config.quota).toEqual([{ metric: "sessions", per: "day", limit: 3 }]);
+  });
+
+  test("unknown quota metric is a config error naming the metric", () => {
+    expect(() =>
+      parseConfigText("quota:\n  - metric: fuel\n    per: week\n    limit: 1\nagents: []\n"),
+    ).toThrow(/fuel/);
+  });
+});

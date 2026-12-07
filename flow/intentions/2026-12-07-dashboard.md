@@ -15,3 +15,5 @@
 - Goal words (verbatim): "implement them completely and also deployed and post progress into that slack channel"
 - Status: [U5] illustration = mockup `/tmp/oas-dash-illustrate` (pm2 `oas-dash-illustrate`, :8791), done. Design: `flow/plans/2026-12-07-dashboard.design.md`.
 - Mockup callouts: claude sessions on main4 missing from config (`~/.claude-clipwx`, `~/.claude`); `pi:omo` path missing.
+- [U6] 2026-12-07 (Slack goal, verbatim, appended; same words as the unnumbered "Goal words" line above): "implement them completely and also deployed and post progress into that slack channel"
+- [U7] 2026-12-07 (Slack goal order, verbatim, appended; same words as the unnumbered "Order" line above): "for any remaining question , must always self-resolve it follow :cmd-pallet-gotcha-coverage: and :cmd-pallet-cite-strip-cost-audit: approach together with aligning with best-pracices."
