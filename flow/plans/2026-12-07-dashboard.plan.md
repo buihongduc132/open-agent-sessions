@@ -409,3 +409,5 @@ Round 6 required action: the WRITER must revise the plan body (memoize `resolveP
 - OE2: range select and `--since` stripped (fixed all-time view; no `[U#]` asked for a time window).
 - OE3: coverage popover and dashboard `coverage` field stripped (also removes raw-id copy); stderr per-agent row counts kept, cited `[U2][U3]` in T7 and D11.
 Independent gotcha-coverage, tech-lead, cite-strip and @V not run by the writer.
+
+| 10 | 6c4918d | 0 open (G-R3-1 memo + RED test present T2 line 187/195; popover and `coverage` UI field stripped; stderr counts cited [U2][U3]) | 0 open block/should (TL-R3-1 closed) | 0 removed, 0 open (OE2 `--since`/range stripped; OE3 popover stripped; OE1 `day` stripped) | PASS (D11/C11/G13 cite [U2][U3]; T12/T13 cite [U6][U7], present in intentions) | PASS (lanes A/B/C, seams T7-T11, integrator T13) | PASS (`## UI plan` present, DoD/User stories/Cases present, 0 dev-explanation strings, guard T10 regex incl. `oas.config`/`.yaml`) | PASS (no un-cited piece) | EXIT (@V single-agent read of committed SHA 6c4918d; reviewers not independently spawnable in this subagent run; no session id) |
