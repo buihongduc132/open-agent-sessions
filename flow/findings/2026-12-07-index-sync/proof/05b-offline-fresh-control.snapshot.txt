@@ -1,0 +1,9 @@
+$ bash -c cd /tmp/oas-idx/local-bad; : > /tmp/oas-idx/ssh-calls.log; export PATH=/tmp/oas-idx/shimbad:$PATH; O session list --limit 3 --fresh | cut -c1-130; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+[main4] [opencode:opencode] [main] New session - 2026-11-15T05:37:37.239Z (ses_e2249f628ffeXP6xJY...
+[main4] [opencode:opencode] [main] New session - 2026-11-11T11:03:03.730Z (ses_e35b972cdffekQlRvJ...
+[main4] [opencode:opencode] [main] New session - 2026-11-11T10:01:58.093Z (ses_e35f161b2ffelkXgl4...
+ssh calls: 1
+--- stderr
+host main2: unreachable
+--- exit 0

@@ -19,6 +19,10 @@ export interface SessionSummary {
   host?: string;
   /** True when the row came from the per-host cache because the host was down. */
   stale?: boolean;
+  /** Short redacted text (<= SNIPPET_MAX chars); set by `--with-snippet` and replica rows (oas-index-sync). */
+  snippet?: string;
+  /** ISO ts of the replica sync that produced this row; set ONLY on rows served from the index (oas-index-sync). */
+  synced_at?: string;
 }
 
 export interface SessionCloneMetadata {

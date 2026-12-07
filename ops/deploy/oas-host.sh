@@ -14,6 +14,9 @@ fi
 host="$1"
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 expected="${2:-$(git -C "$repo_root" rev-parse --short origin/main)}"
+# Peer (main4) coordinates the remote needs for its hosts: config; fail loud before any change.
+: "${OAS_PEER_SSH_MAIN4:?OAS_PEER_SSH_MAIN4 must be set (ssh destination of main4 as seen from $host)}"
+: "${OAS_PEER_OAS_MAIN4:?OAS_PEER_OAS_MAIN4 must be set (absolute oas path on main4)}"
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=5)
 
 # 1. Run the repo installer on the remote (script text goes over stdin; remote shell expands $HOME).
@@ -35,3 +38,10 @@ if [ -z "$sha" ] || { [[ "$sha" != "$expected"* ]] && [[ "$expected" != "$sha"* 
   exit 1
 fi
 echo "sha ok: $sha"
+
+# 4. Hosts config first (so the first cron sync has hosts), then the sync schedule; local box and remote box.
+"$repo_root/ops/deploy/oas-hosts-config.sh" --peer "$host" --peer-ssh "$host" --peer-oas "$abs_path"
+"$repo_root/ops/deploy/oas-hosts-config.sh" --ssh "$host" --peer main4 --peer-ssh "$OAS_PEER_SSH_MAIN4" --peer-oas "$OAS_PEER_OAS_MAIN4"
+"$repo_root/ops/deploy/oas-sync-schedule.sh"
+OAS_SYNC_OAS="$abs_path" "$repo_root/ops/deploy/oas-sync-schedule.sh" "$host"
+echo "index sync scheduled: local + $host"

@@ -1,0 +1,7 @@
+$ bash -c cd /tmp/oas-idx/local-bad; : > /tmp/oas-idx/ssh-calls.log; export XDG_CACHE_HOME=/tmp/oas-idx/cache-aged PATH=/tmp/oas-idx/shimbad:$PATH; O session list --limit 2 | cut -c1-130; echo "ssh calls: $(wc -l < /tmp/oas-idx/ssh-calls.log)"
+--- stdout
+[main2] [hermes:hermes] [main] Set up OpenMausBot cursor bot workspace (4ac6c484-c4a0-43e2-9612-a... (synced 3h ago)
+[main2] [hermes:hermes] [main] Bot workspace file locations #13 (32dae2da-3cfe-45c2-bb29-999d8997... (synced 3h ago)
+ssh calls: 0
+--- stderr
+--- exit 0

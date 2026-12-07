@@ -8,6 +8,15 @@ import { hostname } from "node:os";
 import { join } from "node:path";
 import type { Config, HostEntry } from "../config/types";
 import type { SessionSummary } from "../core/types";
+import type { HostResult, PullOpts } from "../core/hosts";
+import {
+  defaultReplicaDir,
+  filterReplicaRows,
+  readReplica,
+  REPLICA_UNSUPPORTED_FLAGS,
+  syncHosts,
+  type ReplicaQuery,
+} from "../core/index-sync";
 import {
   hostMsg,
   mergeRows,
@@ -22,6 +31,19 @@ export interface MultiHostResult {
   stdout: string;
   stderr: string;
   exitCode: number;
+}
+
+/** Options of runMultiHost (oas-index-sync adds fresh/filter/replicaDir). */
+export interface RunMultiHostOpts {
+  host?: string;
+  format?: "text" | "json";
+  limit?: number;
+  /** true = v1 live ssh fan-out, unchanged. false/unset = TARGET replica path (scaffold still runs v1; GREEN switches): local rows + replica rows, ZERO ssh [Q3] [G6]. */
+  fresh?: boolean;
+  /** Replica-path filter (bin/oas converts --q/--text/--agent/--alias/--last/--since/--until). Ignored when fresh. */
+  filter?: ReplicaQuery;
+  /** Replica dir override for tests. Default defaultReplicaDir(). */
+  replicaDir?: string;
 }
 
 export interface HostSelection {
@@ -151,7 +173,7 @@ export async function runMultiHost(
   sub: string[],
   args: string[],
   config: Config,
-  opts?: { host?: string; format?: "text" | "json"; limit?: number },
+  opts?: RunMultiHostOpts,
 ): Promise<MultiHostResult> {
   let selection: HostSelection;
   try {
@@ -163,20 +185,49 @@ export async function runMultiHost(
   const { rest, format: argFormat } = takeFormat(args);
   const format = opts?.format ?? (argFormat === "json" ? "json" : "text");
   const remoteArgs = [...rest, "--format", "json"];
+  const fresh = opts?.fresh === true;
 
+  if (!fresh) {
+    // Replica path: live-only flags cannot be honoured (replica rows carry no parent id) [C15].
+    for (const name of REPLICA_UNSUPPORTED_FLAGS) {
+      if (hasFlag(rest, `--${name}`)) {
+        return { stdout: "", stderr: `${hostMsg.replicaNeedsLive(`--${name}`)}\n`, exitCode: 1 };
+      }
+    }
+  }
+
+  const replicaDir = opts?.replicaDir ?? defaultReplicaDir();
   const [local, remote] = await Promise.all([
     selection.includeLocal
       ? localRows(sub, rest, config)
       : Promise.resolve({ rows: [] as SessionSummary[], stderr: "", exitCode: 0 }),
-    pullHosts(selection.hosts, sub, remoteArgs),
+    fresh ? pullHosts(selection.hosts, sub, remoteArgs) : Promise.resolve([] as HostResult[]),
   ]);
 
   if (local.exitCode !== 0 && local.rows.length === 0) {
     return { stdout: "", stderr: local.stderr, exitCode: local.exitCode };
   }
 
-  const merged = mergeRows(local.rows, remote, opts?.limit);
-  const stderr = merged.warnings.map((w) => `${w}\n`).join("");
+  const warnings: string[] = [];
+  const results: HostResult[] = fresh ? remote : [];
+  if (!fresh) {
+    for (const host of selection.hosts) {
+      const replica = readReplica(host.name, replicaDir);
+      if (!replica) {
+        warnings.push(hostMsg.notSynced(host.name));
+        continue;
+      }
+      const rows = filterReplicaRows(replica.rows, opts?.filter ?? {}).map((row) => ({
+        ...row,
+        host: host.name,
+        synced_at: replica.ts,
+      }));
+      results.push({ host: host.name, ok: true, rows });
+    }
+  }
+
+  const merged = mergeRows(local.rows, results, opts?.limit);
+  const stderr = [...warnings, ...merged.warnings].map((w) => `${w}\n`).join("");
 
   let stdout: string;
   if (format === "json") {
@@ -193,6 +244,33 @@ export async function runMultiHost(
         .join("\n") + "\n";
   }
   return { stdout, stderr, exitCode: 0 };
+}
+
+/**
+ * `oas sync [--host NAME]`: selectHosts (hosts only, never local) + syncHosts; stdout = one `line` per host
+ * (hostMsg.noHosts() when no enabled host, exit 0); exit 1 when any result ok:false; unknown host exit 1.
+ * oas-index-sync T5 shell, GREEN implements.
+ */
+export async function runSync(
+  config: Config,
+  opts?: { host?: string },
+  pull?: PullOpts,
+): Promise<MultiHostResult> {
+  let selection: HostSelection;
+  try {
+    selection = selectHosts(config, opts?.host);
+  } catch (err) {
+    return { stdout: "", stderr: `${(err as Error).message}\n`, exitCode: 1 };
+  }
+  if (selection.hosts.length === 0) {
+    return { stdout: `${hostMsg.noHosts()}\n`, stderr: "", exitCode: 0 };
+  }
+  const results = await syncHosts(selection.hosts, pull);
+  return {
+    stdout: results.map((r) => r.line).join("\n") + "\n",
+    stderr: "",
+    exitCode: results.every((r) => r.ok) ? 0 : 1,
+  };
 }
 
 /**
@@ -214,7 +292,11 @@ export async function runRemoteSession(
       exitCode: 1,
     };
   }
-  return runRemote(host, ["session", sub], args);
+  const r = await runRemote(host, ["session", sub], args);
+  if (r.exitCode === 255 || r.exitCode === 124) {
+    return { stdout: "", stderr: `${hostMsg.bodyNotSynced(hostName)}\n`, exitCode: 1 };
+  }
+  return r;
 }
 
 /** Hint appended when local read/detail misses and hosts are configured; null when none configured [C10]. */

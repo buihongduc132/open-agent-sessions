@@ -37,3 +37,26 @@ describe("multi-machine docs (oas-multi-machine T5) [D10]", () => {
     expect(yaml).toMatch(/^#\s+oas:\s*\//m);
   });
 });
+
+describe("index-sync docs (oas-index-sync T8) [D10] [U2]", () => {
+  const readme = () => readFileSync(join(REPO, "README.md"), "utf8");
+
+  test("README documents oas sync, --fresh, the # oas-sync cron marker and the body-not-synced text", () => {
+    const md = readme();
+    expect(md).toContain("oas sync");
+    expect(md).toContain("--fresh");
+    expect(md).toContain("# oas-sync");
+    expect(md).toContain("body lives on");
+  });
+
+  test("the index-sync notes sit inside the Multi-machine section", () => {
+    const body = section(readme(), "## Multi-machine");
+    expect(body).toContain("oas sync");
+    expect(body).toContain("--fresh");
+  });
+
+  test("CHANGELOG mentions the index sync", () => {
+    const md = readFileSync(join(REPO, "CHANGELOG.md"), "utf8");
+    expect(md).toMatch(/oas sync/);
+  });
+});
