@@ -92,7 +92,7 @@ function buildClaudeAdapter(
       const label = createLabel(entry);
       try {
         const rootPath = resolveClaudePath(entry, options);
-        const files = collectJsonlFiles(rootPath);
+        const files = collectClaudeFiles(rootPath);
         return files.map((filePath) => parseClaudeSession(filePath, entry));
       } catch (error) {
         const message = errorMessage(error);
@@ -113,7 +113,7 @@ function buildClaudeAdapter(
           process.stderr.write(`oas stats: ${label} ${errorMessage(error).split("\n")[0]}\n`);
           return [];
         }
-        const files = collectJsonlFiles(rootPath);
+        const files = collectClaudeFiles(rootPath);
         const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
         return statsWithCache(files, (f) => extractClaudeStats(f, entry), cache);
       } catch (error) {
@@ -126,7 +126,7 @@ function buildClaudeAdapter(
       const label = createLabel(entry);
       try {
         const rootPath = resolveClaudePath(entry, options);
-        const files = collectJsonlFiles(rootPath);
+        const files = collectClaudeFiles(rootPath);
         const needle = query.text.toLowerCase();
         const results: SessionSummary[] = [];
 
@@ -160,7 +160,7 @@ function buildClaudeAdapter(
     ): Promise<SessionDetail | null> => {
       const label = createLabel(entry);
       const rootPath = resolveClaudePath(entry, options);
-      const files = collectJsonlFiles(rootPath);
+      const files = collectClaudeFiles(rootPath);
 
       for (const filePath of files) {
         const sessionIdFromFile = basename(filePath, ".jsonl");
@@ -239,7 +239,7 @@ function buildClaudeAdapter(
         const skipId = opts.skipSessionId;
 
         const rootPath = resolveClaudePath(entry, options);
-        const files = collectJsonlFiles(rootPath);
+        const files = collectClaudeFiles(rootPath);
 
         let results: SessionSummary[] = [];
         for (const filePath of files) {
@@ -275,7 +275,7 @@ function buildClaudeAdapter(
       try {
         const needle = query.tool.toLowerCase();
         const rootPath = resolveClaudePath(entry, options);
-        const files = collectJsonlFiles(rootPath);
+        const files = collectClaudeFiles(rootPath);
         const results: SessionSummary[] = [];
 
         for (const filePath of files) {
@@ -328,6 +328,11 @@ function buildClaudeAdapter(
       },
     ],
   };
+}
+
+/** Session transcripts only: workflow `journal.jsonl` event logs carry no record timestamps and are not sessions. */
+function collectClaudeFiles(rootPath: string): string[] {
+  return collectJsonlFiles(rootPath).filter((f) => !/[\\/]workflows[\\/][^\\/]+[\\/]journal\.jsonl$/.test(f));
 }
 
 function resolveClaudePath(entry: OtherAgentEntry, options: ClaudeAdapterOptions): string {

@@ -45,6 +45,8 @@ export interface HostEntry {
 
 export interface Config {
   agents: AgentEntry[];
+  /** True when the file had no `agents:` key and `agents` holds the built-in defaults. */
+  agentsDefaulted?: boolean;
   /** oas-dashboard: quota caps (validated by validateQuotaCaps). */
   quota?: QuotaCap[];
   /** Other machines to pull from. Undefined when key absent or empty. */
