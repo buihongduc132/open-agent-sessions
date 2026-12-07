@@ -18,12 +18,23 @@ function gitSha(): string {
   }
 }
 
+/** A hung child must not block every later refresh (one in-flight refresh at a time). */
+const LOCAL_SCAN_TIMEOUT_MS = 600_000;
+
 async function localRowsInChild(binPath: string): Promise<SessionStats[]> {
   const proc = Bun.spawn([process.execPath, binPath, "stats", "--local-only", "--format", "rows"], {
     stdout: "pipe",
     stderr: "pipe",
   });
-  const [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  const killer = setTimeout(() => proc.kill(9), LOCAL_SCAN_TIMEOUT_MS);
+  let out: string;
+  let err: string;
+  let code: number;
+  try {
+    [out, err, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+  } finally {
+    clearTimeout(killer);
+  }
   if (err) process.stderr.write(err);
   if (code !== 0) throw new Error(`local stats exited ${code}`);
   return JSON.parse(out) as SessionStats[];
