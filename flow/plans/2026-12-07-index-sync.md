@@ -184,3 +184,16 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 - Spec coverage: Q1 T1; Q2 T2+T3; Q3 T4+T5+T7; Q4 T6; G1 T3; G2 T1; G3 T4; G4 T3; G5 T7; G6 T4; G7 T4 (added: v1 live pull would overwrite a full replica with a partial list, so replica gets its own dir; deviates from design Q2 "existing cache file" wording).
 - Types: `SessionSummary.snippet/synced_at` defined T1, used T2-T4; `defaultReplicaDir` T3 used T4/T5.
 - Embeddings excluded per [Q1]; no UI.
+
+## spb-gotcha-and-strip-loop
+| round | plan SHA | gotcha (open/closed) | tech-lead (open/closed) | strip [OEn] removed | (a) | (b) | @V session + verdict |
+|---|---|---|---|---|---|---|---|
+| 1 | 5b4cca2 | 5 open / 0 | 1 open / 0 | 0 | FAIL | n/a | verifier-inline (no session id) CONTINUE |
+
+Round 1 open findings (fix in plan, then rerun 2-4):
+- [R1-F1] Old remote oas silently ignores unknown `--with-snippet` (parseArgs `bin/oas:421`, exit 0, rows without snippet), so T3 retry-on-failure never fires and C5 warning never shows. Fix: warn when pulled rows lack `snippet` key; drop retry branch. [G4]
+- [R1-F2] First sync of a large store exceeds host `timeout_s`=120 (`src/config/hosts.ts:26`; design E2 scan 90 s) because `--with-snippet --limit 0` reads every session; replica never written, snippet cache never persisted, cron retries forever. Fix: T2 persists snippet cache incrementally + caps new snippets per run (rest next run); add test + case. [U2]
+- [R1-F3] Replica filter ignores list flags `--last/--since/--until/--roots-only/--sub-only/--children-of` (`bin/oas:1069-1107`) and replica rows may lack `parentSessionId`; default list returns unfiltered remote rows. Fix: apply or explicitly reject each flag on replica path; add case + DoD row. [U2]
+- [R1-F4] `snippets.json` written by cron `oas sync`, manual sync and remote-side `--with-snippet` calls concurrently, no atomic write / mode 0600 stated. Fix: temp+rename, 0600, dir 0700; add cron overlap lock (`flock -n`) in T7 line. [G1] [G2] [G5]
+- [R1-F5] (a1) work ~1.5-2 d (design) but plan has neither scaffold/lane/integrator shape nor `NO SPLIT: <reason>` line. Fix: add one. (Override 7 RED/GREEN split also unstated.)
+- [R1-F6] Copy `remote oas has no snippet support, synced without snippets` is dev jargon (Override 13). Fix: `host <host>: update oas there for text search; synced titles only`.
