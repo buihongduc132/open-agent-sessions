@@ -206,3 +206,13 @@ Execution note (spb Override 7): T1 is the SCAFFOLD (final signatures, committed
 - [A3] `session search` JSON rows share the `SessionSummary` shape (`formatSessionsJson` used at `src/cli/search.ts:246`) · verified by reading call sites only.
 
 ## UI plan: none — CLI text/JSON output only; no page, view, dialog or component is added or changed. The only user-visible strings are stderr warnings and the `host:` tag and `(stale)` suffix defined in Global Constraints and T2/T3; they state facts about the user's machines and carry no build, storage or wiring explanation. [U1]
+
+## spb-gotcha-and-strip-loop
+| round | plan SHA | gotcha findings (open/closed) | tech-lead findings (open/closed) | strip [OEn] removed | (a) | (b) | @V session id + verdict |
+|---|---|---|---|---|---|---|---|
+| 1 | f9b7928 | 2 open / 0 | 1 open / 0 | 0 | FAIL | PASS | spb-loop-r1-oas-multi-machine: CONTINUE |
+
+Open findings for round 2 (step 1):
+- [GC-1] T3 Step 1 uses `test/helpers/run-cli.ts`; real file is `test/run-cli.ts` (`test/helpers/` does not exist, only `fake-ssh.ts` is new there). Fix path in T3 + File Structure.
+- [GC-2] G5 error text differs: design says `remote oas invalid output (version skew?)`, plan T2 says `unreadable reply from oas (is oas up to date on main2?)`. Pick ONE user-facing string, state facts only (no cause guess), same in design, T2 test and Cases C4.
+- [TL-1] T2/T3 do not say whether remote calls get the user's `--limit`. State it: forward `--limit` unchanged to each remote (top-N per host is a superset of global top-N) and re-apply after merge; add a test row for C11.
