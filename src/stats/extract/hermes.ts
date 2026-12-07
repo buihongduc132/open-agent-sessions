@@ -65,7 +65,15 @@ export function extractHermesStatsFromDb(db: Database, entry: AgentEntry): Adapt
     // Recent rows hold 0 = "not recorded" when tools ran (G2).
     const unrecorded = inTok === 0 && outTok === 0 && (row.tool_call_count ?? 0) > 0;
     const sessionTimes = times.get(row.id) ?? [];
-    const tools = haveToolSource ? (toolsBySession.get(row.id) ?? {}) : null;
+    // No per-message tool names stored: keep the stored call total under one generic key.
+    const total = row.tool_call_count ?? 0;
+    const tools = haveToolSource
+      ? (toolsBySession.get(row.id) ?? {})
+      : row.tool_call_count === null
+        ? null
+        : total > 0
+          ? { tool_calls: total }
+          : {};
     let mcp: Record<string, number> | null = null;
     if (tools) {
       mcp = {};

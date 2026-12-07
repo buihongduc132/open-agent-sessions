@@ -32,18 +32,31 @@ function shellQuote(arg: string): string {
 
 async function defaultRunRemote(host: HostEntry, args: string[]): Promise<RemoteStatsRun> {
   const remote = [shellQuote(host.oas), ...args.map(shellQuote)].join(" ");
-  const proc = Bun.spawn(["ssh", ...SSH_BASE_ARGS, host.ssh, remote], { stdout: "pipe", stderr: "pipe" });
-  const timer = setTimeout(() => proc.kill(), host.timeout_s * 1000);
-  try {
-    const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
-      proc.exited,
-    ]);
-    return { exitCode, stdout, stderr };
-  } finally {
-    clearTimeout(timer);
+  const proc = Bun.spawn(["ssh", ...SSH_BASE_ARGS, host.ssh, remote], {
+    stdin: "ignore",
+    stdout: "pipe",
+    stderr: "pipe",
+    env: { ...process.env },
+  });
+  const stdoutP = new Response(proc.stdout).text().catch(() => "");
+  const stderrP = new Response(proc.stderr).text().catch(() => "");
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), host.timeout_s * 1000);
+  });
+  const outcome = await Promise.race([proc.exited, timeout]);
+  if (timer) clearTimeout(timer);
+  if (outcome === "timeout") {
+    // Never await the pipes: a grandchild may keep them open after ssh dies.
+    try {
+      proc.kill(9);
+    } catch {
+      // already gone
+    }
+    return { exitCode: 124, stdout: "", stderr: `timed out after ${host.timeout_s}s` };
   }
+  const [stdout, stderr] = await Promise.all([stdoutP, stderrP]);
+  return { exitCode: outcome, stdout, stderr };
 }
 
 function coverageOf(rows: SessionStats[]): Record<string, number> {

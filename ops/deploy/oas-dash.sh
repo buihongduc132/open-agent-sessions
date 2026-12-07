@@ -14,7 +14,7 @@ run() {
 
 SHA=$(git rev-parse --short HEAD)
 
-listener() { ss -H -ltn "sport = :$1" 2>/dev/null | head -1; }
+listener() { ss -ltn 2>/dev/null | awk -v p=":$1" '$4 ~ (p "$") {print; exit}'; }
 
 if [ -n "$(listener "$PORT")" ] && ! pm2 describe oas-dash >/dev/null 2>&1; then
   echo "port $PORT is in use by another process" >&2

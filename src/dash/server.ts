@@ -40,7 +40,7 @@ export interface DashHandle {
 }
 
 const PAGE_COPY: PageCopy = {
-  title: PAGE_TITLE,
+  pageTitle: PAGE_TITLE,
   emptyTable: EMPTY_TABLE,
   errorBanner: ERROR_BANNER,
   retryLabel: RETRY_LABEL,

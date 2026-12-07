@@ -60,6 +60,8 @@ export type GrokAdapterOptions = {
   statsCacheDir?: string;
   /** Sessions root (encoded-cwd groups). Defaults to ~/.grok/sessions */
   sessionsDir?: string;
+  /** Alias of sessionsDir (same option name as the other adapters). */
+  defaultPath?: string;
   /** Home directory used when resolving the default ~/.grok/sessions path */
   homeDir?: string;
 };
@@ -278,7 +280,7 @@ function resolveGrokPath(entry: GrokAgentEntry, options: GrokAdapterOptions): st
     (typeof process.env.GROK_HOME === "string" && process.env.GROK_HOME.trim().length > 0
       ? process.env.GROK_HOME
       : join(homedir(), ".grok"));
-  const raw = entryPath ?? options.sessionsDir ?? join(grokHome, "sessions");
+  const raw = entryPath ?? options.sessionsDir ?? options.defaultPath ?? join(grokHome, "sessions");
   const resolved = resolvePath(raw);
   const stat = safeStat(resolved);
   if (!stat) {

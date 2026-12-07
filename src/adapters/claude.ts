@@ -105,7 +105,15 @@ function buildClaudeAdapter(
     getSessionStats: () => {
       const label = createLabel(entry);
       try {
-        const files = collectJsonlFiles(resolveClaudePath(entry, options));
+        let rootPath: string;
+        try {
+          rootPath = resolveClaudePath(entry, options);
+        } catch (error) {
+          // Missing store: no stats rows, one stderr line (same contract as the SQLite extractors).
+          process.stderr.write(`oas stats: ${label} ${errorMessage(error).split("\n")[0]}\n`);
+          return [];
+        }
+        const files = collectJsonlFiles(rootPath);
         const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
         return statsWithCache(files, (f) => extractClaudeStats(f, entry), cache);
       } catch (error) {

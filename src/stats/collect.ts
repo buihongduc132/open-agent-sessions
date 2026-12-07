@@ -42,7 +42,7 @@ export function collectLocalStats(
 }
 
 function snapshotDir(dir?: string): string {
-  return dir ?? join(homedir(), DEFAULT_SNAPSHOT_DIR_SUFFIX);
+  return dir ?? join(process.env.HOME || homedir(), DEFAULT_SNAPSHOT_DIR_SUFFIX);
 }
 
 function snapshotPath(host: string, dir?: string): string {

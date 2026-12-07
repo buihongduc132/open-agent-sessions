@@ -26,7 +26,7 @@ export interface TableView {
 
 /** Fixed page strings from copy.ts, so the static page holds no UI text of its own. */
 export interface PageCopy {
-  title: string;
+  pageTitle: string;
   emptyTable: string;
   errorBanner: string;
   retryLabel: string;
