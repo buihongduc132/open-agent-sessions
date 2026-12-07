@@ -391,3 +391,7 @@ Round 3 open findings (revise same plan file):
 - OE2: time range select (`Last 7/30/90 days`, `All time`) and `--since` have no `[U#]`. Cite one or strip to fixed "all time" with no picker.
 - OE3: coverage popover (UI row 7), D11, C11, G13, and `oas.config.yaml` claude/`pi:omo` edits cite the unnumbered mockup callouts (agent-written, not user words). Append the callout as `[U8]` only if user said it; else strip popover, keep only the stderr row count line, or cite `[U2]` (project/agent axes need the agents enrolled) in T7.
 - Hygiene: coverage popover text `No sessions found for claude` uses raw agent id; use the agent display name.
+
+| 4 | 0911b5c | 4 open (G-R3-1 memo, OE2, OE3, coverage-popover raw agent id) all still unrevised in plan | 1 open should (TL-R3-1 memo `resolveProject`) | 2 open ([OE2], [OE3]) | FAIL | PASS (lanes, seams, T13 integrator) | PASS (`## UI plan` present, DoD/Stories/Cases present; popover raw-id copy open) | FAIL | CONTINUE (verifier, no session id; plan SHA 0911b5c has no revision after round-3 findings) |
+
+Round 4 open findings (unchanged, revise same plan file before round 5): memoize `resolveProject` by realpath(cwd) + RED test (2 sessions same cwd -> 1 spawn); cite `[U#]` for range select/`--since` or strip to all-time; cite `[U#]` for coverage popover/D11/C11/G13 (T7 still cites "mockup callouts") or strip to stderr row counts; coverage popover copy uses agent display name.
