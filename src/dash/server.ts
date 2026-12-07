@@ -17,7 +17,8 @@ import {
   hostChip,
   quotaText,
 } from "./copy";
-import type { ApiErrorResponse, HealthzResponse, PageCopy, StatsApiResponse, TableView } from "./types";
+import type { ApiErrorResponse, HealthzResponse } from "./types";
+import type { PageApiResponse, PageCopy, TableView } from "./view";
 import { DASH_DEFAULT_REFRESH_MS } from "./types";
 
 export interface StartDashOptions {
@@ -129,7 +130,7 @@ export function startDash(opts: StartDashOptions): DashHandle {
         const at = now();
         const result = aggregateStats(cache.rows, query);
         const statuses = evaluateQuota(cache.rows, caps, at);
-        const body: StatsApiResponse = {
+        const body: PageApiResponse = {
           result,
           hosts: cache.hosts.map((h) => ({ name: h.name, state: h.state, chip: hostChip(h, at) })),
           quota: statuses.map((status) => ({ status, text: quotaText(status) })),

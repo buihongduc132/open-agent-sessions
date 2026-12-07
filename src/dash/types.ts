@@ -16,34 +16,12 @@ export interface QuotaView {
   text: string;
 }
 
-/** Pre-formatted table: the page prints these strings and does no number formatting. */
-export interface TableView {
-  /** Group axis columns first, then one column per metric. */
-  columns: { id: string; label: string; kind: "axis" | "metric" }[];
-  rows: { keyText: string[]; cells: CellView[] }[];
-  totals: CellView[];
-}
-
-/** Fixed page strings from copy.ts, so the static page holds no UI text of its own. */
-export interface PageCopy {
-  pageTitle: string;
-  emptyTable: string;
-  errorBanner: string;
-  retryLabel: string;
-  /** Shown in the quota area when `quota` is empty. */
-  quotaUnset: string;
-  axisLabels: Record<string, string>;
-  metricLabels: Record<string, string>;
-}
-
 /** GET /api/stats 200 body. No `title` key anywhere (G8). */
 export interface StatsApiResponse {
   result: StatsResult;
   hosts: HostView[];
   quota: QuotaView[];
   generatedAt: string; // ISO
-  table: TableView;
-  copy: PageCopy;
 }
 
 /** GET /api/stats 400 body; `error` is one line naming the bad token. */
