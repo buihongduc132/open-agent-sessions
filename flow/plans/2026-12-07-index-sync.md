@@ -22,7 +22,8 @@ Cite key: [U1] "make oas to have the multiple machine feat (like atuin)". [U2] "
 - list/search default = zero ssh calls; `--fresh` = v1 behaviour unchanged [Q3] [G6] [U2]
 - Cron marker `# oas-sync`, interval 10 min, installed idempotently; line = `PATH=<dir of abs bun>:/usr/local/bin:/usr/bin:/bin flock -n -E 0 $HOME/.cache/oas/sync.lock <abs oas> sync`, so cron's minimal PATH finds bun and an overlapping run skips with exit 0; schedule script runs `mkdir -p -m 0700 ~/.cache/oas` (local or via ssh) before installing; output goes to `~/.cache/oas/sync.log` (not /dev/null), so failures are visible [Q3] [G5] [U2]
 - `~/.cache/oas/snippets.json`: temp-file + rename, mode 0600, dir 0700 (same as replica) [G1] [G2] [U2]
-- One sync run reads at most `SNIPPET_CAP = 200` new snippets per host call; the rest fill on the next run, so a first sync always ends inside host `timeout_s` (120 s) [U2]
+- One sync run reads at most `SNIPPET_CAP = 200` new snippets per host call; the rest fill on the next run, so a first sync always ends inside host `timeout_s` (120 s); the new snippets are taken newest `updated_at` first, so a capped first sync indexes the most recent sessions first [U2]
+- `syncHost` never trusts `pullHost`'s ok: after the pull it re-reads the replica with `readReplica` and requires `ts` >= sync start; else `ok:false`, line `host <host>: replica not written, sync failed` (no `synced` line). Unreachable with no prior replica: line `host <host>: unreachable, no replica yet`, `ok:false`. `oas sync` exits 1 if any host `ok:false` [U2]
 - Replica path accepts `--agent --alias --q --text --last --since --until --limit --host --format`; rejects `--roots-only --sub-only --children-of` (replica rows carry no parent id) [U2]
 - Size/split: ~1.5-2 days; NO SPLIT: T1-T8 share `SessionSummary` and `bin/oas`, one lane keeps one writer on both. Serial order T1..T8. RED tests (Step 1 of each task) commit before the GREEN step in the same task [U1-goal]
 - `OAS_NO_HOSTS=1` and `--local-only` still ignore `hosts:` (no replica rows) [U1]
@@ -32,6 +33,8 @@ Cite key: [U1] "make oas to have the multiple machine feat (like atuin)". [U2] "
 ## Review Focus
 - Replica never synced for a configured host → list shows local rows + stderr `host <name>: not synced yet, run oas sync`, exit 0 (test in T4) [U2]
 - `--fresh --limit 5` must not shrink the replica (live cache and replica are separate dirs) [G7] [U2] (test in T4)
+- Replica file cannot be written (read-only dir) -> `replica not written, sync failed`, never `synced N rows` (test in T3) [U2]
+- Host unreachable and no replica yet -> `unreachable, no replica yet`, sync exit 1 (tests in T3, T5) [U2]
 - Query with regex/shell chars or empty snippet rows (session with no user text) must not crash replica search (test in T4) [U2]
 - Remote oas older than this feature silently ignores `--with-snippet` (exit 0, rows without `snippet` key) → rows stored, one warning (test in T3) [G4]
 - First sync of a large store stays under 120 s: snippet cache saved after each batch, cap per run (test in T2) [U2]
@@ -54,6 +57,7 @@ Binary checks, user-observable [U2] [U1-goal]:
 - [ ] D12: `oas session list --last 1d --format json` on main4 returns only rows with `updated_at` in the last day, and `--roots-only` exits 1 with `--roots-only needs live data, add --fresh` [U2]
 - [ ] D14: the installed cron line, run under `env -i HOME=$HOME /bin/sh -c '<line command>'` on main4 AND main2, exits 0 and refreshes `index/<host>.json` `ts` (proves cron PATH finds bun); on a box with no `~/.cache/oas`, the schedule script creates it mode 700 first [G5] [U2]
 - [ ] D13: first `oas sync` with an empty snippet cache finishes under 120 s and a second run completes the rest; `snippets.json` mode 600 [U2]
+- [ ] D15: with main2 ssh blocked and `index/main2.json` absent, `oas sync` prints `host main2: unreachable, no replica yet` and exits 1; with the replica dir read-only it prints `host main2: replica not written, sync failed` and exits 1 [U2]
 - [ ] D11: Slack thread 1796628150.324099 has a progress post with D2/D3/D4/D5 results, posted only after verifier PASS + merge + deploy [U1-goal]
 
 ## User stories
@@ -86,6 +90,9 @@ Worst first; each maps to a DoD check [U2]:
 | C16 | First sync, 1000+ sessions | snippets capped per run, cache saved per batch, replica written inside 120 s | T2 | D13 |
 | C17 | Cron sync overlaps manual sync | second run skips (flock `-E 0`, exit 0), snippets.json never partial | T7 | D13 |
 | C18 | Cron runs with minimal PATH (no `~/.bun/bin`) | line sets PATH to bun dir, sync works under `env -i` | T7 | D14 |
+| C20 | Host unreachable, no prior replica | line `host X: unreachable, no replica yet`, ok:false, sync exit 1 | T3 | D15 |
+| C21 | pullHost ok but replica file not written (write failure swallowed) | line `host X: replica not written, sync failed`, no `synced` line, exit 1 | T3 | D15 |
+| C22 | First sync capped at 200 snippets | newest `updated_at` rows get snippets first | T2 | D13 |
 | C19 | Fresh box, no `~/.cache/oas` | schedule script creates dir 0700 before install, flock can create lock | T7 | D14 |
 
 ## UI plan
@@ -94,6 +101,8 @@ None, CLI only (text/json output). User-visible strings are final text, pinned i
 |---|---|---|
 | sync ok line | `<host>: synced <N> rows in <X>s` | index of that box refreshed |
 | sync fail line | `host <host>: unreachable, replica from <ts> kept` | box down, old index stays |
+| sync fail, no replica | `host <host>: unreachable, no replica yet` | box down and never indexed |
+| sync write fail | `host <host>: replica not written, sync failed` | index file could not be saved |
 | sync no hosts | `no hosts configured` | nothing to sync |
 | list row suffix | `(synced <age> ago)` | row comes from the index, not live |
 | never synced | `host <host>: not synced yet, run oas sync` | that box has no index yet |
@@ -134,26 +143,26 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 **Files:** Modify `bin/oas::handleSessionListSubcommand` (+ BOOLEAN_FLAGS adds `with-snippet`, `fresh`), `src/core/snippet.ts` (add `attachSnippets`, `writeSnippetCache`); Test `test/index-list.test.ts`
 **Interfaces:**
 - Consumes: T1 `buildSnippet`; adapter `getSessionDetail(id, {})`
-- Produces: `attachSnippets(rows: SessionSummary[], load: (row) => Promise<SessionMessage[]>, cachePath: string, opts?: {cap?: number}): Promise<SessionSummary[]>` (default cap `SNIPPET_CAP = 200` new reads per call; rows over the cap get `snippet: ""` and fill next run; cache saved after every batch of 8); snippet cache `~/.cache/oas/snippets.json` keyed `agent:alias:id:updated_at` so unchanged rows are not re-read; written temp-file + rename, mode 0600, dir 0700
-- [ ] **Step 1: Failing tests**: `with-snippet adds snippet to JSON rows`, `second call does not call load for unchanged rows`, `load error for one row leaves snippet "" and others intact`, `without the flag rows have no snippet field`, `cap 3 over 10 new rows reads exactly 3 and cache file holds 3`, `cache is saved after each batch (kill after batch 1 leaves batch 1 on disk)`, `snippets.json mode 0600, dir 0700, no temp file left`, `two concurrent attachSnippets calls leave valid JSON`
+- Produces: `attachSnippets(rows: SessionSummary[], load: (row) => Promise<SessionMessage[]>, cachePath: string, opts?: {cap?: number}): Promise<SessionSummary[]>` (default cap `SNIPPET_CAP = 200` new reads per call, new rows ordered `updated_at` desc before the cap; rows over the cap get `snippet: ""` and fill next run; cache saved after every batch of 8); snippet cache `~/.cache/oas/snippets.json` keyed `agent:alias:id:updated_at` so unchanged rows are not re-read; written temp-file + rename, mode 0600, dir 0700
+- [ ] **Step 1: Failing tests**: `with-snippet adds snippet to JSON rows`, `second call does not call load for unchanged rows`, `load error for one row leaves snippet "" and others intact`, `without the flag rows have no snippet field`, `cap 3 over 10 new rows reads exactly 3 and cache file holds 3`, `cap 3 reads the 3 rows with the newest updated_at first (input in random order)`, `cache is saved after each batch (kill after batch 1 leaves batch 1 on disk)`, `snippets.json mode 0600, dir 0700, no temp file left`, `two concurrent attachSnippets calls leave valid JSON`
 - [ ] **Step 2: Run** → FAIL
 - [ ] **Step 3: Implement** `attachSnippets` (concurrency 8, cap, per-batch atomic save) and wire the flag in the local list path only
 - [ ] **Step 4: Run** → PASS
 - [ ] **Step 5: Commit** `feat(index-sync): list --with-snippet with per-session snippet cache`
 
 ### Task 3: Sync engine + replica write [U2] [G1] [G4]
-**Files:** Create `src/core/index-sync.ts`; Modify `src/core/hosts.ts` (add `hostMsg.synced, syncFailed, noSnippetSupport`); Test `test/index-sync.test.ts`
+**Files:** Create `src/core/index-sync.ts`; Modify `src/core/hosts.ts` (add `hostMsg.synced, syncFailed, noReplicaYet, notWritten, noSnippetSupport`); Test `test/index-sync.test.ts`
 **Interfaces:**
-- Consumes: `pullHost(host, sub, args, {cacheDir, sshBin})`, `readCache(name, dir)`
+- Consumes: `pullHost(host, sub, args, {cacheDir, sshBin})`, `readCache(name, dir)`; `readReplica` (defined in T4, same file: implement it in T3 and T4 only adds filters)
 - Produces: `defaultReplicaDir(): string` (`~/.cache/oas/index`, honours XDG_CACHE_HOME); `syncHost(host: HostEntry, opts?: PullOpts): Promise<{host: string; ok: boolean; line: string; rows?: number}>`; `syncHosts(hosts: HostEntry[], opts?: PullOpts): Promise<SyncResult[]>`
-- [ ] **Step 1: Failing tests** with the existing `makeFakeSsh`: `syncHost writes <dir>/main2.json mode 0600 with ts + rows incl snippet`, `line === "main2: synced 2 rows in <n>s"`, `unreachable keeps old file and line "host main2: unreachable, replica from <ts> kept"`, `remote that ignores --with-snippet (rows without snippet key) stores rows and line ends with "update oas there for text search; synced titles only"`, `rows with snippet key (even "") give no warning`, `concurrent reader loop never sees invalid JSON while syncHost rewrites`, `ssh args carry --local-only --with-snippet`
+- [ ] **Step 1: Failing tests** with the existing `makeFakeSsh`: `syncHost writes <dir>/main2.json mode 0600 with ts + rows incl snippet`, `line === "main2: synced 2 rows in <n>s"`, `unreachable keeps old file and line "host main2: unreachable, replica from <ts> kept"`, `unreachable with no prior file: ok false, line "host main2: unreachable, no replica yet", no file created`, `replica dir read-only (pullHost cache write fails): ok false, line "host main2: replica not written, sync failed", line lacks "synced"`, `remote that ignores --with-snippet (rows without snippet key) stores rows and line ends with "update oas there for text search; synced titles only"`, `rows with snippet key (even "") give no warning`, `concurrent reader loop never sees invalid JSON while syncHost rewrites`, `ssh args carry --local-only --with-snippet`
 - [ ] **Step 2: Run** → FAIL
-- [ ] **Step 3: Implement** `syncHost` = `pullHost(host, ["session","list"], ["--format","json","--limit","0","--with-snippet"], {cacheDir: replicaDir})`; after ok, if rows exist and none has a `snippet` key, append the `noSnippetSupport` warning to `line` (no retry: old oas exits 0); reuse `writeCache` atomic rename
+- [ ] **Step 3: Implement** `syncHost` = `pullHost(host, ["session","list"], ["--format","json","--limit","0","--with-snippet"], {cacheDir: replicaDir})`; after pullHost, call `readReplica(host.name, dir)`; null or `ts` older than the sync start -> return the `replica not written` result; else, if rows exist and none has a `snippet` key, append the `noSnippetSupport` warning to `line` (no retry: old oas exits 0); reuse `writeCache` atomic rename
 - [ ] **Step 4: Run** → PASS
 - [ ] **Step 5: Commit** `feat(index-sync): syncHost/syncHosts into separate replica dir`
 
 ### Task 4: list/search from replica, `--fresh` keeps v1 [U2] [G3] [G6] [G7]
-**Files:** Modify `src/cli/multi-host.ts::runMultiHost` (+ `fresh` option), `bin/oas` (list + search handlers pass `fresh`), `src/core/index-sync.ts` (add `readReplica`, `filterReplicaRows`, `ageText`); Test `test/index-list.test.ts`
+**Files:** Modify `src/cli/multi-host.ts::runMultiHost` (+ `fresh` option), `bin/oas` (list + search handlers pass `fresh`), `src/core/index-sync.ts` (add `filterReplicaRows`, `ageText`; `readReplica` already exists from T3); Test `test/index-list.test.ts`
 **Interfaces:**
 - Produces: `readReplica(host: string, dir?: string): {rows: SessionSummary[]; ts: string} | null`; `filterReplicaRows(rows, q: {q?: string; text?: string; agent?: string; alias?: string; sinceMs?: number; untilMs?: number}): SessionSummary[]` (case-insensitive substring over id, title, agent, alias, snippet; no regex; `updated_at` window for since/until); `replicaUnsupportedFlag(options): string | null` returns first of `roots-only|sub-only|children-of` present. `bin/oas` converts `--last 1d` / `--since` / `--until` with the existing time parser into `sinceMs/untilMs` before the replica call; `ageText(ts: string, now?: number): string` → `3h`, `2d`, `5m`
 - [ ] **Step 1: Failing tests**: `default list makes 0 ssh calls and includes replica rows tagged host + synced_at`, `text row ends "(synced 3h ago)"`, `search --text matches snippet-only word`, `regex chars in query do not throw`, `row without snippet still matches on title`, `never-synced host adds "host main2: not synced yet, run oas sync", exit 0`, `--host main2 returns only main2 rows`, `--local-only and OAS_NO_HOSTS give no replica rows`, `--fresh --limit 5 ssh-pulls and leaves replica file byte-identical`, `--fresh with offline host = v1 stale-cache output`, `--limit applied after merge sorted updated_at desc`, `--last 1d keeps only rows updated in the last day`, `--since/--until window`, `--roots-only exits 1 with "--roots-only needs live data, add --fresh" (same for --sub-only, --children-of)`, `the three rejected flags still work with --fresh`
@@ -166,7 +175,7 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 **Files:** Modify `bin/oas` (dispatch `sync [--host NAME]`, help text); Test `test/index-sync.test.ts`
 **Interfaces:**
 - Consumes: T3 `syncHosts`, `selectHosts`
-- [ ] **Step 1: Failing tests** (spawn `bin/oas` with fake ssh): `oas sync prints one line per host`, `--host main2 syncs only main2`, `unknown host exits 1 with hostMsg.unknownHost`, `no hosts configured prints "no hosts configured" exit 0`, `exit 1 when any host failed, 0 otherwise`
+- [ ] **Step 1: Failing tests** (spawn `bin/oas` with fake ssh): `oas sync prints one line per host`, `--host main2 syncs only main2`, `unknown host exits 1 with hostMsg.unknownHost`, `no hosts configured prints "no hosts configured" exit 0`, `exit 1 when any host failed (unreachable with old replica, unreachable with no replica, or replica not written), 0 otherwise`, `unreachable with no replica prints "host main2: unreachable, no replica yet" and exits 1`
 - [ ] **Step 2: Run** → FAIL
 - [ ] **Step 3: Implement** the subcommand; print `line`s to stdout
 - [ ] **Step 4: Run** → PASS
@@ -202,6 +211,7 @@ Searched: `rg` for `snippet|redact|replica|sync|writeCache|readCache|pullHost|me
 - Spec coverage: Q1 T1; Q2 T2+T3; Q3 T4+T5+T7; Q4 T6; G1 T3; G2 T1; G3 T4; G4 T3; G5 T7; G6 T4; G7 T4 (added: v1 live pull would overwrite a full replica with a partial list, so replica gets its own dir; deviates from design Q2 "existing cache file" wording).
 - Types: `SessionSummary.snippet/synced_at` defined T1, used T2-T4; `defaultReplicaDir` T3 used T4/T5.
 - Embeddings excluded per [Q1]; no UI.
+- Round-3 closure: R3-F1 T3 syncHost re-reads replica via readReplica, `replica not written` line + test, C21/D15; R3-F2 T3/T5 `unreachable, no replica yet` line + tests + exit 1, C20/D15, UI rows; R3-F3 T2 newest-`updated_at`-first cap order + test, C22. Cite-strip: all cite [U2].
 - Round-2 closure: R2-F1 T7 PATH in cron line + abs bun + log file, C18/D14 env -i test; R2-F2 T7 `flock -n -E 0` (test matches), mkdir -p 0700 in schedule script, C19/D14. UI plan heading tidied. Cite-strip: all cite [U2]/[G5].
 - Round-1 closure: R1-F1 T3 warn-on-missing-key; R1-F2 T2 cap + per-batch save, C16/D13; R1-F3 T4 apply time flags, reject parent flags, C14/C15/D12; R1-F4 T2 atomic 0600 + T7 flock, C17; R1-F5 Global Constraints size/split + NO SPLIT line; R1-F6 UI copy rewritten. Cite-strip: every added item cites [U2] or [G1]/[U1-goal]; nothing uncited added.
 
