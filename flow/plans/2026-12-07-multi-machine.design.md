@@ -77,7 +77,7 @@ Verdict: strip-cost-now. No unmapped obligation remains (no server, no sync daem
 | G2 | non-interactive ssh PATH lacks oas [E8] | `oas:` absolute path per host; validate non-empty | test: default `oas` not used when `oas:` set; install script prints abs path |
 | G3 | session id collides across hosts [E2] | rows keyed `(host,agent,alias,id)`; no cross-host dedupe | test: same id on 2 hosts -> 2 rows, host differs |
 | G4 | host unreachable/slow ([E9] 90 s) | per-host timeout (default 120 s, `timeout_s:` per host), parallel pulls, others returned first, cache fallback | test: stub hanging ssh -> result returns after timeout with local rows + stale cache |
-| G5 | adapter warning text on remote stdout breaks JSON.parse | parse stdout only; invalid JSON -> host error `remote oas invalid output (version skew?)`, never silent drop | test: non-JSON stdout -> warning, exit 0, local rows intact |
+| G5 | adapter warning text on remote stdout breaks JSON.parse | parse stdout only; invalid JSON -> host error `remote oas returned non-JSON output` (stderr: `host <name>: remote oas returned non-JSON output`), never silent drop | test: non-JSON stdout -> warning, exit 0, local rows intact |
 | G6 | title/arg with `;`, quotes, `$()` injects into remote shell | quote escaper | test: `--q "a'; touch /tmp/x #"` -> argv single-quoted, file not created |
 | G7 | silent drop of a host (BC7) | every skipped host named on stderr; JSON stdout stays a plain array | test: failing host -> stderr line names host |
 | G8 | stale cache shown as live | `stale:true` + ts on rows, text mode suffix `(stale)` | test |
