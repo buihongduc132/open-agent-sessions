@@ -85,19 +85,25 @@ export function defaultCacheDir(): string {
 /** Remote env prefix so `#!/usr/bin/env bun` scripts resolve bun in $HOME/.bun/bin. */
 const REMOTE_PATH_PREFIX = 'PATH="$HOME/.bun/bin:$PATH"';
 
+/** Seconds between remote SIGTERM and SIGKILL (coreutils `timeout -k`). */
+const REMOTE_KILL_GRACE_S = 10;
+
 /** POSIX single-quote escaper: wraps in '...', turns each ' into '\'' . Safe for `sh -c`. [G6] */
 export function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
 /**
- * ssh argv: ["ssh", ...SSH_BASE_ARGS, host.ssh, "PATH prefix + <quoted host.oas> <quoted sub...> --local-only <quoted args...>"].
+ * ssh argv: ["ssh", ...SSH_BASE_ARGS, host.ssh, "PATH prefix + timeout -k 10 <timeout_s> + <quoted host.oas> <quoted sub...> --local-only <quoted args...>"].
  * `args` must not already contain --local-only/--host (caller strips). [G1] [G2] [G6]
  */
 export function buildRemoteCommand(host: HostEntry, sub: string[], args: string[]): string[] {
   // Non-interactive ssh PATH lacks bun's default user install dir; the remote shell expands $HOME/$PATH.
+  // Remote self-timeout: killing local ssh does NOT kill the remote command (no tty, no SIGHUP);
+  // without this each timed-out pull leaks an orphan oas on the host (main2 OOM 2026-12-08).
   const parts = [
     REMOTE_PATH_PREFIX,
+    `timeout -k ${REMOTE_KILL_GRACE_S} ${Math.max(1, Math.floor(host.timeout_s))}`,
     shellQuote(host.oas),
     ...sub.map(shellQuote),
     LOCAL_ONLY_FLAG,
