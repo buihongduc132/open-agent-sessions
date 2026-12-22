@@ -2,18 +2,13 @@
 
 > **⚠️ TOP AUTHORITY — READ FIRST**
 >
-> All **requirements, priorities, statuses, ordering, and goal state** live in the Dolt matrix.
+> All **requirements, priorities, statuses, ordering, and goal state** live in the requirements matrix (task tracker).
 >
-> **Query it at any time:**
-> ```bash
-> cd .beads/dolt && dolt sql -q "USE open_agent_sessions; SELECT id, category, title, status, priority FROM requirements ORDER BY CAST(SUBSTRING(id,4) AS SIGNED);"
-> ```
->
-> - The `_GOAL_open-agent-sessions.md` file is **derived from** the Dolt matrix — never the reverse
+> - The `_GOAL_open-agent-sessions.md` file is **derived from** the matrix — never the reverse
 > - The `_GOAL_*.md` file documents the verification algorithm and DRY rules
-> - Any **contradiction** between this file, the GOAL file, and the Dolt matrix → **Dolt wins**, discard the others
-> - If this file says something different from the Dolt matrix → trust Dolt, update this file to match
-> - **Never update the Dolt matrix from this file or the GOAL file** — always write status changes directly to Dolt
+> - Any **contradiction** between this file, the GOAL file, and the matrix → **matrix wins**, discard the others
+> - If this file says something different from the matrix → trust the matrix, update this file to match
+> - **Never update the matrix from this file or the GOAL file** — always write status changes directly to the matrix
 
 ---
 
