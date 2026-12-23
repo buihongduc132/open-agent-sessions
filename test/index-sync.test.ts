@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostEntry } from "../src/config/types";
-import { hostMsg } from "../src/core/hosts";
+import { hostMsg, pullHost } from "../src/core/hosts";
 import { defaultReplicaDir, readReplica, syncHost, syncHosts } from "../src/core/index-sync";
 import { hostRow, makeFakeSsh, runCLI, setupMultiHost, type MultiHostEnv } from "./helpers/run-cli";
 
@@ -21,7 +22,7 @@ let stdoutFile: string;
 const SAVED: Record<string, string | undefined> = {};
 const ENV_KEYS = [
   "FAKE_SSH_LOG", "FAKE_SSH_MODE", "FAKE_SSH_MODE_bhd_main2", "FAKE_SSH_MODE_bhd_box3",
-  "FAKE_SSH_STDOUT_FILE", "FAKE_SSH_STDOUT_FILE_bhd_main2", "FAKE_SSH_STDOUT_FILE_bhd_box3", "XDG_CACHE_HOME",
+  "FAKE_SSH_STDOUT_FILE", "FAKE_SSH_STDOUT_FILE_bhd_main2", "FAKE_SSH_STDOUT_FILE_bhd_box3", "XDG_CACHE_HOME", "FAKE_SSH_RELEASE",
 ];
 
 const withSnippets = () => [
@@ -368,5 +369,275 @@ describe("oas sync (bin) [U2] [D2] [D3] [D15]", () => {
     expect(r.stdout).toContain("oas sync");
     expect(r.stdout).toContain("--fresh");
     expect(r.stdout).toContain("--with-snippet");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// issue #72: per-host lock + timeout backoff (flow/plans/2026-12-23-oas72-sync-lock-backoff.md) [U2] [U3]
+// ---------------------------------------------------------------------------
+const SKIPPED = "host main2: sync already running, skipped";
+const MIN = 60_000;
+const lockFile = (name = "main2") => join(dir, `${name}.lock.db`);
+const stateFile = (name = "main2") => join(dir, `${name}.sync-state.json`);
+
+function sshCount(path = log): number {
+  return existsSync(path) ? readFileSync(path, "utf8").split("--END--\n").length - 1 : 0;
+}
+
+async function waitFor(done: () => boolean, ms = 10_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!done()) {
+    if (Date.now() > end) throw new Error("waitFor: condition not met");
+    await Bun.sleep(10);
+  }
+}
+
+/** Takes the lock the way the plan defines it; returns the release function. Throws when already held. */
+function holdLock(name = "main2"): () => void {
+  mkdirSync(dir, { recursive: true });
+  const db = new Database(lockFile(name));
+  try {
+    db.exec("PRAGMA busy_timeout = 0");
+    db.exec("BEGIN EXCLUSIVE");
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return () => {
+    db.exec("ROLLBACK");
+    db.close();
+  };
+}
+
+/** Fake clock, far from real time so a backoff that ignores opts.now is caught. */
+const T0 = Date.parse("2026-01-01T00:00:00Z");
+let clock = T0;
+const clocked = () => ({ ...opts(), now: () => clock });
+function syncAs(mode: string, host: HostEntry = MAIN2) {
+  process.env.FAKE_SSH_MODE = mode;
+  return syncHost(host, clocked());
+}
+const backedOff = (n: number, minutes: number, name = "main2", host = "main2") =>
+  `host ${host}: backed off after ${n} timeouts, next try in ${minutes}m (reset: delete ${stateFile(name)})`;
+
+/** The next call must be refused without ssh. */
+async function expectBackedOff(n: number, minutes: number): Promise<void> {
+  const before = sshCount();
+  const r = await syncAs("ok");
+  expect(sshCount()).toBe(before);
+  expect(r.ok).toBe(false);
+  expect(r.line).toBe(backedOff(n, minutes));
+}
+
+/** `times` syncs that must each reach ssh. */
+async function expectSsh(mode: string, times: number): Promise<void> {
+  for (let i = 0; i < times; i++) {
+    const before = sshCount();
+    await syncAs(mode);
+    expect(sshCount()).toBe(before + 1);
+  }
+}
+
+describe("sync lock (#72) [U2] [U3]", () => {
+  test("two concurrent syncHost, no replica dir yet: one ssh call, the other is skipped while the first still runs", async () => {
+    expect(existsSync(dir)).toBe(false);
+    process.env.FAKE_SSH_MODE = "gate";
+    process.env.FAKE_SSH_RELEASE = join(work, "release");
+    const both = [syncHost(MAIN2, opts()), syncHost(MAIN2, opts())];
+    let first: Awaited<ReturnType<typeof syncHost>> | undefined;
+    void Promise.race(both).then((r) => (first = r));
+    let early: typeof first;
+    try {
+      await waitFor(() => first !== undefined || sshCount() >= 2);
+      early = first;
+    } finally {
+      writeFileSync(join(work, "release"), "");
+    }
+    const results = await Promise.all(both);
+    expect(sshCount()).toBe(1);
+    expect(early?.line).toBe(SKIPPED);
+    expect(early?.ok).toBe(false);
+    expect(results.map((r) => r.ok).sort()).toEqual([false, true]);
+    expect(statSync(dir).mode & 0o777).toBe(0o700);
+  }, 30000);
+
+  test("two `oas sync` processes: second exits 1 with the skip line and no ssh; after SIGKILL of the holder the next sync runs", async () => {
+    const f = setupMultiHost({ local: [] });
+    const release = join(f.work, "release");
+    f.setRemote(withSnippets());
+    const holder = Bun.spawn(["bun", join(process.cwd(), "bin", "oas"), "sync"], {
+      cwd: f.work,
+      env: { ...process.env, ...f.env, FAKE_SSH_MODE: "gate", FAKE_SSH_RELEASE: release },
+      stdout: "ignore",
+      stderr: "ignore",
+    });
+    try {
+      await waitFor(() => sshCount(f.sshLog) === 1);
+      const second = await runCLI(["sync"], 20000, { cwd: f.work, env: f.env });
+      expect(second.stdout).toBe(`${SKIPPED}\n`);
+      expect(second.exitCode).toBe(1);
+      expect(sshCount(f.sshLog)).toBe(1);
+
+      holder.kill(9);
+      await holder.exited;
+      const third = await runCLI(["sync"], 20000, { cwd: f.work, env: f.env });
+      expect(third.stdout).toMatch(/^main2: synced 2 rows in /);
+      expect(third.exitCode).toBe(0);
+    } finally {
+      holder.kill(9);
+      writeFileSync(release, "");
+      await holder.exited;
+      rmSync(f.work, { recursive: true, force: true });
+    }
+  }, 60000);
+
+  test("lock is released after success, after failure and after a throw", async () => {
+    const throwing = { ...MAIN2 };
+    Object.defineProperty(throwing, "oas", {
+      get() {
+        throw new Error("boom");
+      },
+    });
+    const cases: Array<[string, HostEntry, boolean]> = [["ok", MAIN2, true], ["down", MAIN2, false], ["ok", throwing, false]];
+    for (const [mode, host, ok] of cases) {
+      process.env.FAKE_SSH_MODE = mode;
+      const r = await syncHost(host, opts());
+      expect(r.ok).toBe(ok);
+      expect(existsSync(lockFile())).toBe(true);
+      holdLock()(); // throws SQLITE_BUSY if syncHost still holds it
+    }
+    process.env.FAKE_SSH_MODE = "ok";
+    expect((await syncHost(MAIN2, opts())).ok).toBe(true);
+  });
+
+  const UNUSABLE: Array<[string, () => void]> = [
+    ["is a directory", () => mkdirSync(lockFile(), { recursive: true })],
+    ["is not a database", () => { mkdirSync(dir, { recursive: true }); writeFileSync(lockFile(), "garbage ".repeat(64)); }],
+  ];
+  for (const [label, arm] of UNUSABLE) {
+    test(`lock file ${label}: sync runs unguarded, not reported as running`, async () => {
+      arm();
+      const r = await syncHost(MAIN2, opts());
+      expect(r.ok).toBe(true);
+      expect(sshCount()).toBe(1);
+    });
+  }
+
+  test("a lock skip makes no ssh and neither raises nor resets the timeout count", async () => {
+    clock = T0;
+    await expectSsh("exit124", 2);
+    const release = holdLock();
+    try {
+      const before = existsSync(stateFile()) ? readFileSync(stateFile(), "utf8") : null;
+      const r = await syncAs("ok");
+      expect(r.ok).toBe(false);
+      expect(r.line).toBe(SKIPPED);
+      expect(sshCount()).toBe(2);
+      expect(before).not.toBeNull();
+      expect(readFileSync(stateFile(), "utf8")).toBe(before!);
+    } finally {
+      release();
+    }
+    await expectSsh("exit124", 1);
+    await expectBackedOff(3, 10);
+  });
+
+  test("host name is sanitised in the lock and state file names", async () => {
+    clock = T0;
+    const odd = { ...MAIN2, name: "we/ird name" };
+    const release = holdLock("we_ird_name");
+    try {
+      const r = await syncAs("ok", odd);
+      expect(r.line).toBe("host we/ird name: sync already running, skipped");
+      expect(sshCount()).toBe(0);
+    } finally {
+      release();
+    }
+    for (let i = 0; i < 3; i++) await syncAs("exit124", odd);
+    expect(existsSync(stateFile("we_ird_name"))).toBe(true);
+    expect((await syncAs("ok", odd)).line).toBe(backedOff(3, 10, "we_ird_name", "we/ird name"));
+    expect(sshCount()).toBe(3);
+  });
+});
+
+describe("sync backoff (#72) [U2]", () => {
+  beforeEach(() => {
+    clock = T0;
+    process.env.FAKE_SSH_RELEASE = join(work, "never-released");
+  });
+
+  test("3 consecutive timeouts (local timer, remote 124, remote 137): no ssh, exact line; deleting the state file resets", async () => {
+    await syncAs("gate", { ...MAIN2, timeout_s: 0.2 });
+    await expectSsh("exit124", 1);
+    await expectSsh("exit137", 1);
+    await expectBackedOff(3, 10);
+    clock = T0 + 4 * MIN;
+    await expectBackedOff(3, 6);
+    rmSync(stateFile());
+    await expectSsh("ok", 1);
+  });
+
+  test("delay doubles 10, 20, 40 then caps at 60 minutes", async () => {
+    await expectSsh("exit124", 3);
+    let n = 3;
+    for (const delay of [10, 20, 40, 60, 60]) {
+      const failedAt = clock;
+      clock = failedAt + (delay - 1) * MIN;
+      await expectBackedOff(n, 1);
+      clock = failedAt + delay * MIN + 1;
+      await expectSsh("exit124", 1);
+      n++;
+    }
+  });
+
+  for (const outcome of ["ok", "down", "exit127", "garbage"]) {
+    test(`a non-timeout outcome (${outcome}) resets the count`, async () => {
+      await expectSsh("exit124", 2);
+      await expectSsh(outcome, 1);
+      await expectSsh("exit124", 3); // still reaches ssh: count restarted at 0
+      await expectBackedOff(3, 10);
+    });
+  }
+
+  test("5 ssh-255 failures never back off; 3 timeouts after them do", async () => {
+    await expectSsh("down", 5);
+    await expectSsh("exit124", 3);
+    await expectBackedOff(3, 10);
+  });
+
+  test("corrupt state file counts as no failures", async () => {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(stateFile(), "{not json");
+    await expectSsh("exit124", 3);
+    await expectBackedOff(3, 10);
+  });
+
+  test("backoff is per host: box3 still syncs while main2 is backed off", async () => {
+    await expectSsh("exit124", 3);
+    process.env.FAKE_SSH_MODE = "ok";
+    const res = await syncHosts([MAIN2, BOX3], clocked());
+    expect(res.map((r) => r.ok)).toEqual([false, true]);
+    expect(res[0].line).toBe(backedOff(3, 10));
+    expect(sshCount()).toBe(4);
+  });
+});
+
+describe("pullHost timedOut (#72) [U2]", () => {
+  const pull = async (mode: string, timeout_s = 120) => {
+    process.env.FAKE_SSH_MODE = mode;
+    process.env.FAKE_SSH_RELEASE = join(work, "never-released");
+    return (await pullHost({ ...MAIN2, timeout_s }, ["session", "list"], [], opts())) as { ok: boolean; timedOut?: boolean };
+  };
+
+  for (const [label, mode, timeout_s] of [["local timer", "gate", 0.2], ["remote exit 124", "exit124", 120], ["remote exit 137", "exit137", 120]] as const) {
+    test(`${label} sets timedOut: true`, async () => {
+      const r = await pull(mode, timeout_s);
+      expect(r.ok).toBe(false);
+      expect(r.timedOut).toBe(true);
+    });
+  }
+
+  test("ok, ssh 255, exit 127 and non-JSON are not timeouts", async () => {
+    for (const mode of ["ok", "down", "exit127", "garbage"]) expect((await pull(mode)).timedOut).toBeFalsy();
   });
 });
