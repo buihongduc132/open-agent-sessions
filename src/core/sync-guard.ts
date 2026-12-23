@@ -50,8 +50,10 @@ export function acquireSyncLock(dir: string, host: string): (() => void) | null 
 function readState(path: string): SyncState {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<SyncState>;
-    if (typeof parsed.timeouts === "number" && typeof parsed.lastMs === "number") {
-      return { timeouts: parsed.timeouts, lastMs: parsed.lastMs };
+    const { timeouts, lastMs } = parsed;
+    // JSON can yield Infinity (1e309), which would back the host off forever.
+    if (Number.isFinite(timeouts) && Number.isFinite(lastMs)) {
+      return { timeouts: timeouts as number, lastMs: lastMs as number };
     }
   } catch {
     // absent or corrupt = no failures

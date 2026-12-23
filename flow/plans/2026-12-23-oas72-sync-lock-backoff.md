@@ -53,7 +53,7 @@ Adjacent: `session list` from replica, `session list --fresh`, main2 cron pull o
 | replica dir read-only | existing D15 test | guard is best effort, existing "replica not written" line | existing test stays green |
 
 ## Delivery path
-RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> live proof. Rollback: `git revert`; delete `*.lock.db` / `*.sync-state.json` in `~/.cache/oas/index`.
+RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> live proof. Rollback: `git revert`; with no sync running, delete `*.lock.db` / `*.sync-state.json` in `~/.cache/oas/index`.
 
 ## Root cause
 this is the deepest root cause. Which is the root cause of the unguarded manual overlap and unlimited retry: the guard lives in the cron line, not in `syncHost`. Verifier verdict: APPROVE (agent a4652a9a714b3b15b, plan e385589).
