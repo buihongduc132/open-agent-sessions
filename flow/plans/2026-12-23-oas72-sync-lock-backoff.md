@@ -18,14 +18,14 @@
 - Overlap on 2026-12-08 came from orphaned REMOTE processes, fixed by PR #70; not from cron overlap.
 
 ## Approach
-New `src/core/sync-guard.ts` (lock + failure state files in the replica dir), called by `syncHost`. Keep the cron flock.
+New `src/core/sync-guard.ts`, called by `syncHost`. Lock = `BEGIN EXCLUSIVE` (busy_timeout 0) on `<replicaDir>/<host>.lock.db` via `bun:sqlite`: an OS file lock, atomic, freed by the kernel when the process dies, so no PID, no stale lock, no takeover race. Failure state = `<replicaDir>/<host>.sync-state.json`. Keep the cron flock. Rejected: PID lockfile (PID reuse = permanent skip; empty-file takeover race).
 
 ## Non-goals
 - Remote MemoryMax wrapper (issue says optional) · `--fresh` live pulls (user runs them on purpose).
 
 ## Items
-- [ ] sync-lock: second `syncHost` for a host while one runs returns ok:false at once, no ssh, line `host <n>: sync already running (pid <p>), skipped` (cite U2; issue acceptance) — {W}: GREEN · {G}: verifier · Check: two concurrent syncHost with a slow fake ssh -> one ssh call (fails today). A dead-pid or unreadable lock is taken over. Lock is released on success, failure and throw.
-- [ ] sync-backoff: after 3 consecutive failed pulls the next call makes no ssh until `min(10 min * 2^(n-3), 60 min)` passes; line `host <n>: backed off after <n> failures, next try in <m>m (reset: delete <file>)`; success resets; a lock skip is not a failure (cite U2) — Check: fake clock via `opts.now`.
+- [ ] sync-lock: second `syncHost` for a host while one runs returns ok:false at once, no ssh, line `host <n>: sync already running, skipped` (cite U2; issue acceptance) — {W}: GREEN · {G}: verifier · Check: two concurrent syncHost with a slow fake ssh -> one ssh call (fails today); two separate processes -> same; lock holder killed with SIGKILL -> next sync runs. Lock released on success, failure and throw. Lock file cannot be opened -> sync runs unguarded.
+- [ ] sync-backoff: after 3 consecutive TIMEOUTS (local timer, or remote exit 124/137; `pullHost` reports `timedOut`) the next call makes no ssh until `min(10 min * 2^(n-3), 60 min)` passes; line `host <n>: backed off after <n> timeouts, next try in <m>m (reset: delete <file>)`. Any other outcome (success, ssh 255, other exit) resets the count; a lock skip changes nothing (cite U2) — Check: fake clock via `opts.now`; 5 ssh-255 failures never back off.
 - [ ] sync-live: deployed on main4; two concurrent `oas sync` -> second exits fast with the message (cite U3).
 
 ## Coverage
@@ -37,7 +37,7 @@ New `src/core/sync-guard.ts` (lock + failure state files in the replica dir), ca
 ## Manifest
 | File | Operation | Function | RED test |
 |---|---|---|---|
-| src/core/sync-guard.ts | new | acquireSyncLock, backoffRemainingMs, recordSyncResult | test/index-sync.test.ts (extend) |
+| src/core/sync-guard.ts | new | acquireSyncLock, backoffRemainingMs, recordSyncResult; `src/core/hosts.ts` pullHost adds `timedOut` | test/index-sync.test.ts (extend) |
 | src/core/index-sync.ts | wrap | syncHost | same |
 
 ## User paths
@@ -47,12 +47,13 @@ Adjacent: `session list` from replica, `session list --fresh`, main2 cron pull o
 ## Premortem
 | Failure | Detected by | Rescue | Test |
 |---|---|---|---|
-| stale lock after kill -9 blocks sync forever | dead-pid test | pid liveness check | stale lock taken over |
+| holder killed -9 or reboot | SIGKILL test | kernel frees the file lock | next sync runs |
+| main2 reboot (ssh 255) triggers backoff | ssh-255 test | only timeouts count | no backoff after 5x 255 |
 | corrupt state file | test | treated as no failures | corrupt json |
 | replica dir read-only | existing D15 test | guard is best effort, existing "replica not written" line | existing test stays green |
 
 ## Delivery path
-RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> live proof. Rollback: `git revert`; delete `*.lock` / `*.sync-state.json` in `~/.cache/oas/index`.
+RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> live proof. Rollback: `git revert`; delete `*.lock.db` / `*.sync-state.json` in `~/.cache/oas/index`.
 
 ## Root cause
 this is the deepest root cause. Which is the root cause of the unguarded manual overlap and unlimited retry: the guard lives in the cron line, not in `syncHost`. Verifier verdict: PENDING.
