@@ -20,6 +20,7 @@
 
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPiAdapter } from "../src/adapters/pi";
 import type {
@@ -37,12 +38,13 @@ const MS_A = Date.parse(ISO_A);
 const MS_B = Date.parse(ISO_B);
 const MS_C = Date.parse(ISO_C);
 
-const TMP = join(process.cwd(), ".tmp-pi-phase1-test");
+const TMP = join(tmpdir(), "oas-pi-phase1-test-" + process.pid);
+const CACHE = TMP + "-cache";
 
 function makeAdapter(): Adapter {
   return createPiAdapter(
     { agent: "pi", alias: "pi-phase1", enabled: true } satisfies PiEntry,
-    { defaultPath: TMP }
+    { defaultPath: TMP, listCacheDir: CACHE }
   );
 }
 
@@ -70,11 +72,13 @@ function seedEvents(sessionId: string, events: Array<Record<string, unknown>>): 
 describe("Pi Adapter — Phase 1 Parity (RED)", () => {
   beforeEach(() => {
     rmSync(TMP, { recursive: true, force: true });
+    rmSync(CACHE, { recursive: true, force: true });
     mkdirSync(TMP, { recursive: true });
   });
 
   afterEach(() => {
     rmSync(TMP, { recursive: true, force: true });
+    rmSync(CACHE, { recursive: true, force: true });
   });
 
   // --- Gap 1: listSessionsByTimeRange -------------------------------------

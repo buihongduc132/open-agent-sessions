@@ -25,17 +25,19 @@
 
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPiAdapter } from "../src/adapters/pi";
 
 type PiEntry = { agent: "pi"; alias: string; enabled: boolean };
 
-const TMP = join(process.cwd(), ".tmp-pi-phase2-test");
+const TMP = join(tmpdir(), "oas-pi-phase2-test-" + process.pid);
+const CACHE = TMP + "-cache";
 
 function makeAdapter() {
   return createPiAdapter(
     { agent: "pi", alias: "pi-phase2", enabled: true } satisfies PiEntry,
-    { defaultPath: TMP }
+    { defaultPath: TMP, listCacheDir: CACHE }
   );
 }
 
@@ -55,11 +57,13 @@ const ISO_NOW = "2024-01-01T00:00:00.000Z";
 describe("Pi Adapter — Phase 2 Parity (RED)", () => {
   beforeEach(() => {
     rmSync(TMP, { recursive: true, force: true });
+    rmSync(CACHE, { recursive: true, force: true });
     mkdirSync(TMP, { recursive: true });
   });
 
   afterEach(() => {
     rmSync(TMP, { recursive: true, force: true });
+    rmSync(CACHE, { recursive: true, force: true });
   });
 
   // --- Gap 1: reasoning parts ---------------------------------------------
