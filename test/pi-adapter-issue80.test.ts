@@ -218,8 +218,10 @@ describe("Pi Adapter — Issue #80 (RED)", () => {
     );
 
     expect(res.status).toBe(0);
-    const parsed = JSON.parse(res.stdout) as { sessions: Array<{ id: string; snippet?: string }> };
-    expect(parsed.sessions.some((s) => s.id === "s-snippet")).toBe(true);
+    const parsed = JSON.parse(res.stdout) as Array<{ id: string; snippet?: string }>;
+    const row = parsed.find((s) => s.id === "s-snippet");
+    expect(row).toBeDefined();
+    expect(row?.snippet).toBe("first user prompt for snippet | done");
   });
 
   // --- E4 [U3]: searchSessions streams .jsonl files in dirPath -------------
