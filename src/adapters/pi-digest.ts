@@ -11,7 +11,7 @@ import { createRowCache } from "../stats/rowcache";
 import { forEachJsonlLine, maxIso, minIso } from "./fs-utils";
 
 /** Bump when digestPiFile changes what it returns, so old entries are not served. */
-const PARSER_VERSION = "pi-list-1";
+const PARSER_VERSION = "pi-list-2";
 /** Save progress every N new digests, so a run killed by a timeout is not lost. */
 const FLUSH_EVERY = 200;
 
@@ -58,7 +58,7 @@ export function openPiDigests(alias: string, baseDir?: string): PiDigests {
 
 type PiLine = {
   type?: string;
-  parentId?: unknown;
+  parentSession?: unknown;
   timestamp?: string;
   message?: { role?: string; content?: unknown };
 };
@@ -76,10 +76,14 @@ function digestPiFile(filePath: string, sessionId: string): PiDigest {
       return;
     }
 
-    // Extract parentSessionId from any event (mirrors claude.ts
-    // parent_session_id / zcode.ts session.parent_id).
-    if (!digest.parentSessionId && typeof record.parentId === "string") {
-      digest.parentSessionId = record.parentId.trim() || undefined;
+    // In pi JSONL, message.parentId is intra-session DAG linking; only
+    // session.parentSession identifies a forked parent session.
+    if (
+      !digest.parentSessionId &&
+      record.type === "session" &&
+      typeof record.parentSession === "string"
+    ) {
+      digest.parentSessionId = record.parentSession.trim() || undefined;
     }
 
     if (record.timestamp) {

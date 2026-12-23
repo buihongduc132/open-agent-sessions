@@ -176,10 +176,12 @@ describe("pi adapter list digest cache", () => {
   });
 
   test.skipIf(asRoot)("multi-file session served from cache keeps the merged summary", () => {
+    const sessHeader = (parentSession: string) =>
+      JSON.stringify({ type: "session", version: 3, id: "multi", parentSession });
     const files = [
       seed("multi", "a.jsonl", [msg("assistant", "hello", ISO_B)]),
-      seed("multi", "b.jsonl", [msg("user", "first user text", ISO_A, "parent-first")]),
-      seed("multi", "c.jsonl", [msg("user", "later user text", ISO_C, "parent-later")]),
+      seed("multi", "b.jsonl", [sessHeader("parent-first"), msg("user", "first user text", ISO_A)]),
+      seed("multi", "c.jsonl", [sessHeader("parent-later"), msg("user", "later user text", ISO_C)]),
     ];
     const expected = {
       id: "multi",
