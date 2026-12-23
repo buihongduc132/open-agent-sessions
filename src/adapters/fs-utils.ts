@@ -87,13 +87,23 @@ const LINE_CHUNK_BYTES = 1 << 20;
 export function forEachJsonlLine(filePath: string, fn: (line: string) => void): void {
   const fd = openSync(filePath, "r");
   try {
-    const chunk = Buffer.allocUnsafe(LINE_CHUNK_BYTES);
-    let partial: Buffer[] = [];
-    const emit = (tail: Buffer): void => {
-      const bytes = partial.length === 0 ? tail : Buffer.concat([...partial, tail]);
-      partial = [];
+    const chunk = new Uint8Array(LINE_CHUNK_BYTES);
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    let partial: Uint8Array[] = [];
+    const emit = (tail: Uint8Array): void => {
+      let bytes = tail;
+      if (partial.length > 0) {
+        partial.push(tail);
+        bytes = new Uint8Array(partial.reduce((total, part) => total + part.length, 0));
+        let offset = 0;
+        for (const part of partial) {
+          bytes.set(part, offset);
+          offset += part.length;
+        }
+        partial = [];
+      }
       // "\n" is never part of a multibyte UTF-8 sequence, so a whole line decodes safely.
-      const line = bytes.toString("utf8").trim();
+      const line = decoder.decode(bytes).trim();
       if (line.length > 0) fn(line);
     };
     for (;;) {
@@ -105,10 +115,10 @@ export function forEachJsonlLine(filePath: string, fn: (line: string) => void): 
         emit(data.subarray(start, end));
         start = end + 1;
       }
-      // Copy: the chunk buffer is reused by the next read.
-      if (start < size) partial.push(Buffer.from(data.subarray(start)));
+      // slice copies: the chunk buffer is reused by the next read.
+      if (start < size) partial.push(data.slice(start));
     }
-    if (partial.length > 0) emit(Buffer.alloc(0));
+    if (partial.length > 0) emit(new Uint8Array(0));
   } finally {
     closeSync(fd);
   }
