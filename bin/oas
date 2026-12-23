@@ -242,7 +242,7 @@ function createListServiceFromConfig(config: Config): ListService {
   return createListService(registry);
 }
 
-function createDetailService(config: Config): DetailService {
+function createDetailService(config: Config, defaultOpts: SessionReadOptions = {}): DetailService {
   const registry = createAdapterRegistry(config, createAllAgentFactories(process.cwd()));
 
   return async (query) => {
@@ -254,7 +254,7 @@ function createDetailService(config: Config): DetailService {
       return null;
     }
 
-    return adapter.getSessionDetail(query.id, {});
+    return adapter.getSessionDetail(query.id, defaultOpts);
   };
 }
 
@@ -669,7 +669,7 @@ async function handleListNewCommand(parsed: ParsedArgs): Promise<void> {
   const list = createListServiceFromConfig(config);
   const decorate = parsed.options["with-snippet"] === true
     ? (rows: SessionSummary[]) => {
-        const getDetail = createDetailService(config);
+        const getDetail = createDetailService(config, { mode: "all_no_tools" });
         return attachSnippets(
           rows,
           async (row) => {

@@ -1,4 +1,4 @@
-import { readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { Config } from "./types";
@@ -132,11 +132,19 @@ except yaml.YAMLError as e:
     json.dump({"ok": False, "message": msg, "line": line, "column": column}, sys.stdout)
 `;
 
-  const result = spawnSync("python3", ["-c", script], {
+  let result = spawnSync("python3", ["-c", script], {
     input: contents,
     encoding: "utf8",
     maxBuffer: 2 * 1024 * 1024,
   });
+
+  if ((result.error || result.status !== 0) && existsSync("/usr/bin/python3")) {
+    result = spawnSync("/usr/bin/python3", ["-c", script], {
+      input: contents,
+      encoding: "utf8",
+      maxBuffer: 2 * 1024 * 1024,
+    });
+  }
 
   if (result.error) {
     throw new Error(`YAML parse error in ${sourcePath}: ${result.error.message}`);

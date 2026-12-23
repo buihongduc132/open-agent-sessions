@@ -149,12 +149,19 @@ describe("Pi Adapter — Phase 2 Parity (RED)", () => {
   // --- Gap 4: parentSessionId ---------------------------------------------
 
   describe("parentSessionId extraction", () => {
-    test("listSessions surfaces record.parentId as parentSessionId", () => {
+    test("listSessions surfaces session.parentSession as parentSessionId and ignores message.parentId", () => {
       seedEvents("sess-child", [
+        {
+          type: "session",
+          version: 3,
+          id: "sess-child",
+          timestamp: ISO_NOW,
+          parentSession: "parent-sess-123",
+        },
         {
           type: "message",
           id: "m1",
-          parentId: "parent-sess-123",
+          parentId: "e0",
           timestamp: ISO_NOW,
           message: { role: "user", content: "child prompt" },
         },
@@ -162,17 +169,22 @@ describe("Pi Adapter — Phase 2 Parity (RED)", () => {
       const adapter = makeAdapter();
       const sessions = adapter.listSessions();
       expect(sessions).toHaveLength(1);
-      // GREEN must extract parentId from any event into SessionSummary.parentSessionId
-      // (mirrors claude.ts parent_session_id / zcode.ts session.parent_id).
       expect(sessions[0].parentSessionId).toBe("parent-sess-123");
     });
 
     test("getSessionDetail also surfaces parentSessionId on the summary", async () => {
       seedEvents("sess-child2", [
         {
+          type: "session",
+          version: 3,
+          id: "sess-child2",
+          timestamp: ISO_NOW,
+          parentSession: "parent-sess-456",
+        },
+        {
           type: "message",
           id: "m1",
-          parentId: "parent-sess-456",
+          parentId: "e0",
           timestamp: ISO_NOW,
           message: { role: "user", content: "child prompt 2" },
         },
@@ -183,11 +195,18 @@ describe("Pi Adapter — Phase 2 Parity (RED)", () => {
       expect(detail.parentSessionId).toBe("parent-sess-456");
     });
 
-    test("session with no parentId has undefined parentSessionId", () => {
+    test("session with no parentSession has undefined parentSessionId even when messages have parentId", () => {
       seedEvents("sess-root", [
+        {
+          type: "session",
+          version: 3,
+          id: "sess-root",
+          timestamp: ISO_NOW,
+        },
         {
           type: "message",
           id: "m1",
+          parentId: "e0",
           timestamp: ISO_NOW,
           message: { role: "user", content: "root prompt" },
         },
@@ -195,7 +214,7 @@ describe("Pi Adapter — Phase 2 Parity (RED)", () => {
       const adapter = makeAdapter();
       const sessions = adapter.listSessions();
       expect(sessions).toHaveLength(1);
-      // Root session: no parentId → parentSessionId undefined (not a string).
+      // Root session: message.parentId is intra-session linking -> parentSessionId undefined.
       expect(sessions[0].parentSessionId).toBeUndefined();
     });
   });

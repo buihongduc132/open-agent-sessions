@@ -83,14 +83,16 @@ const LINE_CHUNK_BYTES = 1 << 20;
 /**
  * Same lines, same order, as splitJsonlLines of the whole file, but read in chunks,
  * so memory is bounded by the longest line, not by the file size (issue #71).
+ * Returning `false` from `fn` stops reading early.
  */
-export function forEachJsonlLine(filePath: string, fn: (line: string) => void): void {
+export function forEachJsonlLine(filePath: string, fn: (line: string) => void | boolean): void {
   const fd = openSync(filePath, "r");
   try {
     const chunk = new Uint8Array(LINE_CHUNK_BYTES);
     const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
     let partial: Uint8Array[] = [];
-    const emit = (tail: Uint8Array): void => {
+    let stopped = false;
+    const emit = (tail: Uint8Array): boolean => {
       let bytes = tail;
       if (partial.length > 0) {
         partial.push(tail);
@@ -104,7 +106,11 @@ export function forEachJsonlLine(filePath: string, fn: (line: string) => void): 
       }
       // "\n" is never part of a multibyte UTF-8 sequence, so a whole line decodes safely.
       const line = decoder.decode(bytes).trim();
-      if (line.length > 0) fn(line);
+      if (line.length > 0 && fn(line) === false) {
+        stopped = true;
+        return false;
+      }
+      return true;
     };
     for (;;) {
       const size = readSync(fd, chunk, 0, chunk.length, null);
@@ -112,13 +118,14 @@ export function forEachJsonlLine(filePath: string, fn: (line: string) => void): 
       const data = chunk.subarray(0, size);
       let start = 0;
       for (let end = data.indexOf(10, start); end !== -1; end = data.indexOf(10, start)) {
-        emit(data.subarray(start, end));
+        if (!emit(data.subarray(start, end))) break;
         start = end + 1;
       }
+      if (stopped) break;
       // slice copies: the chunk buffer is reused by the next read.
       if (start < size) partial.push(data.slice(start));
     }
-    if (partial.length > 0) emit(new Uint8Array(0));
+    if (!stopped && partial.length > 0) emit(new Uint8Array(0));
   } finally {
     closeSync(fd);
   }

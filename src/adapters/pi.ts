@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createLabel } from "./label";
@@ -24,14 +23,16 @@ import { errorMessage } from "../core/utils";
 import type { SimilarSessionResult } from "../similarity/search";
 import {
   collectJsonlFiles,
-  contentContains,
+  forEachJsonlLine,
   maxIso,
   minIso,
   resolvePath,
   safeStat,
   sortByIsoDesc,
-  splitJsonlLines,
 } from "./fs-utils";
+
+/** Upper bound on buffered message JSON bytes for unbounded detail reads (issue #80). */
+const MAX_DETAIL_BYTES = 16 * 1024 * 1024;
 
 export type PiAdapterOptions = {
   /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
@@ -164,8 +165,7 @@ function buildPiAdapter(
           try {
             const session = parsePiSession(dirPath, entry, digests);
             const titleMatch = session.title.toLowerCase().includes(needle);
-            const contentMatch = contentContains(dirPath, needle);
-            if (titleMatch || contentMatch) {
+            if (titleMatch || sessionContentContains(dirPath, needle)) {
               results.push(session);
             }
           } catch {
@@ -194,59 +194,10 @@ function buildPiAdapter(
       for (const dirPath of sessionDirs) {
         const dirId = basename(dirPath);
         if (dirId === sessionId) {
-          let messages = parsePiMessages(dirPath, label);
+          const messages = parsePiMessages(dirPath, label, opts);
           const digests = openPiDigests(entry.alias, options.listCacheDir);
           const summary = parsePiSession(dirPath, entry, digests);
           digests.close();
-
-          // Apply mode (takes precedence over selection)
-          if (opts.mode === "last_message") {
-            messages = messages.slice(-1);
-          } else if (opts.mode === "all_no_tools") {
-            messages = messages.map((m) => ({
-              ...m,
-              parts: m.parts.filter((p) => p.type !== "tool"),
-            }));
-          } else {
-            // mode is "all_with_tools" or undefined → use existing selection/role/userOnly logic
-
-            // Apply selection mode (mirrors zcode/hermes verbatim)
-            const selection = opts.selection;
-            if (selection) {
-              switch (selection.mode) {
-                case "first":
-                  messages = messages.slice(0, selection.count);
-                  break;
-                case "last":
-                  messages =
-                    selection.count === 0
-                      ? messages
-                      : messages.slice(-(selection.count ?? 10));
-                  break;
-                case "range": {
-                  const start = (selection.start ?? 1) - 1;
-                  const end = selection.end ?? messages.length;
-                  messages = messages.slice(start, end);
-                  break;
-                }
-                case "all":
-                default:
-                  break;
-              }
-            }
-
-            // Apply role-based filtering (mirrors zcode/hermes verbatim)
-            const effectiveUserOnly = opts.userOnly || opts.selection?.userOnly;
-            if (effectiveUserOnly) {
-              if (opts.role && opts.role !== "user") {
-                messages = [];
-              } else {
-                messages = messages.filter((m) => m.role === "user");
-              }
-            } else if (opts.role) {
-              messages = messages.filter((m) => m.role === opts.role);
-            }
-          }
 
           return { ...summary, messages };
         }
@@ -470,59 +421,159 @@ function readOptionalString(value: unknown): string | undefined {
   return undefined;
 }
 
-function parsePiMessages(dirPath: string, label: string): SessionMessage[] {
+function buildPiMessage(
+  record: PiRecord,
+  filePath: string,
+  lineNo: number,
+  label: string,
+  stripTools: boolean
+): SessionMessage | null {
+  if (record.type !== "message" || !record.message) return null;
+
+  const role = record.message.role;
+  if (role !== "user" && role !== "assistant") return null;
+
+  const context = `${label} timestamp invalid in ${filePath}:${lineNo}`;
+  const created_at = record.timestamp
+    ? normalizeTimestamp(record.timestamp, context)
+    : new Date().toISOString();
+
+  const parts: SessionPart[] = [];
+  const content = record.message.content;
+
+  if (Array.isArray(content)) {
+    for (const part of content) {
+      if (stripTools && part.type === "tool") continue;
+      parts.push(mapContentPart(part));
+    }
+  } else if (typeof content === "string") {
+    parts.push({ type: "text", text: content });
+  }
+
+  const message: SessionMessage = {
+    id: record.id ?? `${filePath}:${lineNo}`,
+    role: role as "user" | "assistant",
+    created_at,
+    parts,
+  };
+
+  const modelID = readOptionalString(record.message.model);
+  const agentField = readOptionalString(record.message.agent);
+  if (modelID) message.modelID = modelID;
+  if (agentField) message.agent = agentField;
+
+  return message;
+}
+
+function parsePiMessages(
+  dirPath: string,
+  label: string,
+  opts: SessionReadOptions = {}
+): SessionMessage[] {
+  const mode = opts.mode;
+  const stripTools = mode === "all_no_tools";
+  const isLastMessage = mode === "last_message";
+  const selection = !isLastMessage && !stripTools ? opts.selection : undefined;
+  const effectiveUserOnly = !isLastMessage && !stripTools && Boolean(opts.userOnly || selection?.userOnly);
+  const targetRole = effectiveUserOnly
+    ? opts.role && opts.role !== "user"
+      ? "__none__"
+      : "user"
+    : !isLastMessage && !stripTools
+      ? opts.role
+      : undefined;
+
+  if (targetRole === "__none__") return [];
+  if (selection?.mode === "first" && selection.count !== undefined && selection.count <= 0) {
+    return [];
+  }
+  if (selection?.mode === "last" && selection.count !== undefined && selection.count < 0) {
+    return [];
+  }
+
+  const isFirst = selection?.mode === "first" && selection.count !== undefined;
+  const firstLimit = isFirst ? selection.count! : Infinity;
+  const isLastN = selection?.mode === "last" && selection.count !== 0;
+  const lastLimit = isLastN ? (selection.count ?? 10) : 0;
+  const isRange = selection?.mode === "range";
+  const rangeStart = isRange ? Math.max(0, (selection.start ?? 1) - 1) : 0;
+  const rangeEnd = isRange ? selection.end : undefined;
+  // When selection is unbounded (all / user-only / last:0 / first:undefined / all_no_tools),
+  // we can filter by targetRole inline so non-matching roles do not consume MAX_DETAIL_BYTES.
+  const filterRoleInline = Boolean(targetRole) && !isFirst && !isLastN && !isRange;
+
   const files = collectJsonlFiles(dirPath);
   const messages: SessionMessage[] = [];
+  let lastMessage: SessionMessage | null = null;
+  let accumulatedBytes = 2; // "[]"
+  let msgIndex = 0;
+  let stopReading = false;
 
   for (const filePath of files) {
-    const lines = splitJsonlLines(readFileSync(filePath, "utf8"));
+    if (stopReading) break;
+    let lineNo = 0;
 
-    for (let i = 0; i < lines.length; i++) {
-      const raw = lines[i].trim();
-      if (raw.length === 0) continue;
-
+    forEachJsonlLine(filePath, (raw) => {
+      lineNo += 1;
       let record: PiRecord;
       try {
         record = JSON.parse(raw) as PiRecord;
       } catch {
-        continue;
+        return;
       }
 
-      if (record.type !== "message" || !record.message) continue;
+      const message = buildPiMessage(record, filePath, lineNo, label, stripTools);
+      if (!message) return;
 
-      const role = record.message.role;
-      if (role !== "user" && role !== "assistant") continue;
+      if (isLastMessage) {
+        lastMessage = message;
+        return;
+      }
 
-      const context = `${label} timestamp invalid in ${filePath}:${i + 1}`;
-      const created_at = record.timestamp
-        ? normalizeTimestamp(record.timestamp, context)
-        : new Date().toISOString();
+      if (filterRoleInline && message.role !== targetRole) {
+        return;
+      }
 
-      const parts: SessionPart[] = [];
-      const content = record.message.content;
-
-      if (Array.isArray(content)) {
-        for (const part of content) {
-          parts.push(mapContentPart(part));
+      if (isRange) {
+        const idx = msgIndex;
+        msgIndex += 1;
+        if (idx < rangeStart) return;
+        if (rangeEnd !== undefined && idx >= rangeEnd) {
+          stopReading = true;
+          return false;
         }
-      } else if (typeof content === "string") {
-        parts.push({ type: "text", text: content });
       }
 
-      const message: SessionMessage = {
-        id: record.id ?? `${filePath}:${i + 1}`,
-        role: role as "user" | "assistant",
-        created_at,
-        parts,
-      };
+      if (isLastN) {
+        if (messages.length >= lastLimit) {
+          messages.shift();
+        }
+        messages.push(message);
+        return;
+      }
 
-      const modelID = readOptionalString(record.message.model);
-      const agentField = readOptionalString(record.message.agent);
-      if (modelID) message.modelID = modelID;
-      if (agentField) message.agent = agentField;
+      const msgBytes = Buffer.byteLength(JSON.stringify(message), "utf8") + (messages.length > 0 ? 1 : 0);
+      if (accumulatedBytes + msgBytes > MAX_DETAIL_BYTES) {
+        stopReading = true;
+        return false;
+      }
 
+      accumulatedBytes += msgBytes;
       messages.push(message);
-    }
+
+      if (isFirst && messages.length >= firstLimit) {
+        stopReading = true;
+        return false;
+      }
+    });
+  }
+
+  if (isLastMessage) {
+    return lastMessage ? [lastMessage] : [];
+  }
+
+  if (targetRole && !filterRoleInline) {
+    return messages.filter((m) => m.role === targetRole);
   }
 
   return messages;
@@ -556,6 +607,25 @@ function mapContentPart(part: PiContentPart): SessionPart {
 }
 
 /**
+ * Stream `.jsonl` files inside a pi session directory and return true if any
+ * line contains `needle` (already lowercased). Stops on first match.
+ */
+function sessionContentContains(dirPath: string, needle: string): boolean {
+  const files = collectJsonlFiles(dirPath);
+  for (const filePath of files) {
+    let matched = false;
+    forEachJsonlLine(filePath, (raw) => {
+      if (raw.toLowerCase().includes(needle)) {
+        matched = true;
+        return false;
+      }
+    });
+    if (matched) return true;
+  }
+  return false;
+}
+
+/**
  * Determine whether any event in the session dir contains a tool-call
  * content part whose `tool` name case-insensitively contains `needle`.
  * Mirror of zcode toolSearchSessions (LOWER(tool_name) LIKE).
@@ -563,29 +633,30 @@ function mapContentPart(part: PiContentPart): SessionPart {
 function sessionUsesTool(dirPath: string, needle: string): boolean {
   const files = collectJsonlFiles(dirPath);
   for (const filePath of files) {
-    const lines = splitJsonlLines(readFileSync(filePath, "utf8"));
-    for (let i = 0; i < lines.length; i += 1) {
-      const raw = lines[i].trim();
-      if (raw.length === 0) continue;
-
+    let found = false;
+    forEachJsonlLine(filePath, (raw) => {
       let record: PiRecord;
       try {
         record = JSON.parse(raw) as PiRecord;
       } catch {
-        continue;
+        return;
       }
 
-      if (record.type !== "message" || !record.message) continue;
+      if (record.type !== "message" || !record.message) return;
       const content = record.message.content;
-      if (!Array.isArray(content)) continue;
+      if (!Array.isArray(content)) return;
 
       for (const part of content) {
         if (part.type === "tool") {
           const toolName = (part as { tool?: string }).tool ?? "";
-          if (toolName.toLowerCase().includes(needle)) return true;
+          if (toolName.toLowerCase().includes(needle)) {
+            found = true;
+            return false;
+          }
         }
       }
-    }
+    });
+    if (found) return true;
   }
   return false;
 }
