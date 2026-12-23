@@ -6,7 +6,7 @@
  * between claude.ts and codex.ts.
  */
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -76,6 +76,52 @@ export function walkDir(dir: string, files: string[]): void {
 // this is acceptable. Streaming would be needed for files > 100MB.
 export function splitJsonlLines(content: string): string[] {
   return content.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+}
+
+const LINE_CHUNK_BYTES = 1 << 20;
+
+/**
+ * Same lines, same order, as splitJsonlLines of the whole file, but read in chunks,
+ * so memory is bounded by the longest line, not by the file size (issue #71).
+ */
+export function forEachJsonlLine(filePath: string, fn: (line: string) => void): void {
+  const fd = openSync(filePath, "r");
+  try {
+    const chunk = new Uint8Array(LINE_CHUNK_BYTES);
+    const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+    let partial: Uint8Array[] = [];
+    const emit = (tail: Uint8Array): void => {
+      let bytes = tail;
+      if (partial.length > 0) {
+        partial.push(tail);
+        bytes = new Uint8Array(partial.reduce((total, part) => total + part.length, 0));
+        let offset = 0;
+        for (const part of partial) {
+          bytes.set(part, offset);
+          offset += part.length;
+        }
+        partial = [];
+      }
+      // "\n" is never part of a multibyte UTF-8 sequence, so a whole line decodes safely.
+      const line = decoder.decode(bytes).trim();
+      if (line.length > 0) fn(line);
+    };
+    for (;;) {
+      const size = readSync(fd, chunk, 0, chunk.length, null);
+      if (size === 0) break;
+      const data = chunk.subarray(0, size);
+      let start = 0;
+      for (let end = data.indexOf(10, start); end !== -1; end = data.indexOf(10, start)) {
+        emit(data.subarray(start, end));
+        start = end + 1;
+      }
+      // slice copies: the chunk buffer is reused by the next read.
+      if (start < size) partial.push(data.slice(start));
+    }
+    if (partial.length > 0) emit(new Uint8Array(0));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // ============================================================================

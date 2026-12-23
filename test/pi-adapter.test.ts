@@ -1,11 +1,14 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createPiAdapter } from "../src/adapters/pi";
-import { writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { homedir } from "node:os";
+import { tmpdir } from "node:os";
+
+const listCacheDir = mkdtempSync(join(tmpdir(), "oas-pi-test-cache-"));
+afterAll(() => rmSync(listCacheDir, { recursive: true, force: true }));
 
 describe("Pi Adapter", () => {
-  const tmpDir = join(process.cwd(), ".tmp-pi-test");
+  const tmpDir = join(tmpdir(), "oas-pi-test-" + process.pid);
 
   test("listSessions returns sessions from directory structure", () => {
     // Setup mock directory structure
@@ -25,7 +28,7 @@ describe("Pi Adapter", () => {
 
     const adapter = createPiAdapter(
       { agent: "pi", alias: "pi-test", enabled: true },
-      { defaultPath: tmpDir }
+      { defaultPath: tmpDir, listCacheDir }
     );
 
     const sessions = adapter.listSessions();
@@ -66,7 +69,7 @@ describe("Pi Adapter", () => {
 
     const adapter = createPiAdapter(
       { agent: "pi", alias: "pi-test", enabled: true },
-      { defaultPath: tmpDir }
+      { defaultPath: tmpDir, listCacheDir }
     );
 
     const detail = await adapter.getSessionDetail("session1", {});
@@ -83,11 +86,11 @@ describe("Pi Adapter", () => {
 
 describe("pi adapter: getSessionStats hook (oas-dashboard item 13)", () => {
   test("exposes getSessionStats", () => {
-    const dir = join(homedir(), ".oas-test-pi-stats-" + process.pid);
+    const dir = mkdtempSync(join(tmpdir(), "oas-test-pi-stats-"));
     mkdirSync(join(dir, "s1"), { recursive: true });
     writeFileSync(join(dir, "s1", "events.jsonl"), JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
     try {
-      const adapter = createPiAdapter({ agent: "pi", alias: "pi-test", enabled: true }, { defaultPath: dir });
+      const adapter = createPiAdapter({ agent: "pi", alias: "pi-test", enabled: true }, { defaultPath: dir, listCacheDir });
       expect(typeof adapter.getSessionStats).toBe("function");
       expect(adapter.listSessions()).toHaveLength(1);
     } finally {
