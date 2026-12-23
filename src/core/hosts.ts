@@ -24,13 +24,15 @@ export const CACHE_DIR_MODE = 0o700;
 
 export type HostResult =
   | { host: string; ok: true; rows: SessionSummary[]; /** Remote exited non-zero but printed valid JSON. */ warning?: string }
-  | { host: string; ok: false; error: string; cache?: { rows: SessionSummary[]; ts: string } };
+  | { host: string; ok: false; error: string; cache?: { rows: SessionSummary[]; ts: string }; /** Local timer, or remote `timeout` (124 / 137). */ timedOut?: true };
 
 export interface PullOpts {
   /** Default ~/.cache/oas/hosts (see defaultCacheDir). */
   cacheDir?: string;
   /** Default "ssh" resolved via PATH (tests inject a shim). */
   sshBin?: string;
+  /** Clock for the sync backoff, epoch ms (tests inject one). Default Date.now. */
+  now?: () => number;
 }
 
 export interface RemoteRun {
@@ -60,6 +62,9 @@ export const hostMsg = {
   syncFailed: (name: string, ts: string): string => `host ${name}: unreachable, replica from ${ts} kept`,
   /** sync fail line, no replica ever written. */
   noReplicaYet: (name: string): string => `host ${name}: unreachable, no replica yet`,
+  syncRunning: (name: string): string => `host ${name}: sync already running, skipped`,
+  backedOff: (name: string, timeouts: number, minutes: number, stateFile: string): string =>
+    `host ${name}: backed off after ${timeouts} timeouts, next try in ${minutes}m (reset: delete ${stateFile})`,
   /** pullHost ok but replica file missing/stale after the pull. */
   notWritten: (name: string): string => `host ${name}: replica not written, sync failed`,
   /** Remote oas ignores --with-snippet (no row has a `snippet` key). */
@@ -231,7 +236,8 @@ export async function pullHost(
     error = `${host.name}: remote oas exited with code ${run.exitCode}`;
   }
   const cache = readCache(host.name, opts?.cacheDir) ?? undefined;
-  return cache ? { host: host.name, ok: false, error, cache } : { host: host.name, ok: false, error };
+  const timedOut = run.exitCode === 124 || run.exitCode === 137 ? ({ timedOut: true } as const) : {};
+  return { host: host.name, ok: false, error, ...(cache ? { cache } : {}), ...timedOut };
 }
 
 /** Parallel pullHost over all hosts; result order = input order. Never throws. */
