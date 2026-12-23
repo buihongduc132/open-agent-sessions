@@ -6,7 +6,7 @@
  * between claude.ts and codex.ts.
  */
 
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
@@ -76,6 +76,42 @@ export function walkDir(dir: string, files: string[]): void {
 // this is acceptable. Streaming would be needed for files > 100MB.
 export function splitJsonlLines(content: string): string[] {
   return content.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+}
+
+const LINE_CHUNK_BYTES = 1 << 20;
+
+/**
+ * Same lines, same order, as splitJsonlLines of the whole file, but read in chunks,
+ * so memory is bounded by the longest line, not by the file size (issue #71).
+ */
+export function forEachJsonlLine(filePath: string, fn: (line: string) => void): void {
+  const fd = openSync(filePath, "r");
+  try {
+    const chunk = Buffer.allocUnsafe(LINE_CHUNK_BYTES);
+    let partial: Buffer[] = [];
+    const emit = (tail: Buffer): void => {
+      const bytes = partial.length === 0 ? tail : Buffer.concat([...partial, tail]);
+      partial = [];
+      // "\n" is never part of a multibyte UTF-8 sequence, so a whole line decodes safely.
+      const line = bytes.toString("utf8").trim();
+      if (line.length > 0) fn(line);
+    };
+    for (;;) {
+      const size = readSync(fd, chunk, 0, chunk.length, null);
+      if (size === 0) break;
+      const data = chunk.subarray(0, size);
+      let start = 0;
+      for (let end = data.indexOf(10, start); end !== -1; end = data.indexOf(10, start)) {
+        emit(data.subarray(start, end));
+        start = end + 1;
+      }
+      // Copy: the chunk buffer is reused by the next read.
+      if (start < size) partial.push(Buffer.from(data.subarray(start)));
+    }
+    if (partial.length > 0) emit(Buffer.alloc(0));
+  } finally {
+    closeSync(fd);
+  }
 }
 
 // ============================================================================

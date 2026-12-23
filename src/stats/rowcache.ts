@@ -6,9 +6,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { join } from "node:path";
 import type { AdapterSessionStats } from "./types";
 
-export interface RowCache {
-  get(fp: string): AdapterSessionStats | undefined;
-  set(fp: string, row: AdapterSessionStats): void;
+export interface RowCache<T = AdapterSessionStats> {
+  get(fp: string): T | undefined;
+  set(fp: string, row: T): void;
   /** Drop every entry whose key is not in `keep` (deleted or rewritten files), so the cache cannot grow without bound. */
   retain?(keep: Set<string>): void;
   flush(): Promise<void>;
@@ -23,17 +23,17 @@ const CACHE_FILE = "rows.json";
  * `flush` writes synchronously inside the returned promise (so a fire-and-forget call still persists).
  * An unreadable or corrupt file is treated as empty; write failures never throw.
  */
-export function createRowCache(cacheDir: string): RowCache {
+export function createRowCache<T = AdapterSessionStats>(cacheDir: string): RowCache<T> {
   const file = join(cacheDir, CACHE_FILE);
-  let rows: Map<string, AdapterSessionStats> | null = null;
+  let rows: Map<string, T> | null = null;
   let dirty = false;
 
-  const load = (): Map<string, AdapterSessionStats> => {
+  const load = (): Map<string, T> => {
     if (rows) return rows;
     rows = new Map();
     try {
       if (existsSync(file)) {
-        const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, AdapterSessionStats>;
+        const parsed = JSON.parse(readFileSync(file, "utf8")) as Record<string, T>;
         for (const [fp, row] of Object.entries(parsed)) rows.set(fp, row);
       }
     } catch {
@@ -69,7 +69,7 @@ export function createRowCache(cacheDir: string): RowCache {
         renameSync(tmp, file);
         dirty = false;
       } catch (error) {
-        process.stderr.write(`oas stats: row cache not written (${(error as Error).message})\n`);
+        process.stderr.write(`oas: row cache not written (${(error as Error).message})\n`);
       }
     },
   };

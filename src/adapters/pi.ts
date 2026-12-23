@@ -6,6 +6,7 @@ import { createBrokenAdapter } from "./broken";
 import { OtherAgentEntry } from "../config/types";
 import { adapterRowCache, statsWithCache } from "../stats/extract/common";
 import { extractPiStats } from "../stats/extract/pi";
+import { openPiDigests, type PiDigests } from "./pi-digest";
 import {
   Adapter,
   ForkResult,
@@ -35,6 +36,8 @@ import {
 export type PiAdapterOptions = {
   /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
   statsCacheDir?: string;
+  /** Base dir of the list digest cache (default $XDG_CACHE_HOME/oas or ~/.cache/oas). */
+  listCacheDir?: string;
   defaultPath?: string;
   configDir?: string;
   homeDir?: string;
@@ -122,7 +125,11 @@ function buildPiAdapter(
       try {
         const rootPath = resolvePiPath(entry, options);
         const sessionDirs = collectSessionDirs(rootPath);
-        return sessionDirs.map((dirPath) => parsePiSession(dirPath, entry));
+        const digests = openPiDigests(entry.alias, options.listCacheDir);
+        const sessions = sessionDirs.map((dirPath) => parsePiSession(dirPath, entry, digests));
+        // Only reached after a complete walk: a failed or partial walk must not drop entries.
+        digests.close({ complete: true });
+        return sessions;
       } catch (error) {
         const message = errorMessage(error);
         if (message.includes(label)) {
@@ -151,10 +158,11 @@ function buildPiAdapter(
         const sessionDirs = collectSessionDirs(rootPath);
         const needle = query.text.toLowerCase();
         const results: SessionSummary[] = [];
+        const digests = openPiDigests(entry.alias, options.listCacheDir);
 
         for (const dirPath of sessionDirs) {
           try {
-            const session = parsePiSession(dirPath, entry);
+            const session = parsePiSession(dirPath, entry, digests);
             const titleMatch = session.title.toLowerCase().includes(needle);
             const contentMatch = contentContains(dirPath, needle);
             if (titleMatch || contentMatch) {
@@ -165,6 +173,7 @@ function buildPiAdapter(
           }
         }
 
+        digests.close();
         return sortByIsoDesc(results, "updated_at");
       } catch (error) {
         const message = errorMessage(error);
@@ -186,7 +195,9 @@ function buildPiAdapter(
         const dirId = basename(dirPath);
         if (dirId === sessionId) {
           let messages = parsePiMessages(dirPath, label);
-          const summary = parsePiSession(dirPath, entry);
+          const digests = openPiDigests(entry.alias, options.listCacheDir);
+          const summary = parsePiSession(dirPath, entry, digests);
+          digests.close();
 
           // Apply mode (takes precedence over selection)
           if (opts.mode === "last_message") {
@@ -259,9 +270,10 @@ function buildPiAdapter(
         const sessionDirs = collectSessionDirs(rootPath);
 
         let results: SessionSummary[] = [];
+        const digests = openPiDigests(entry.alias, options.listCacheDir);
         for (const dirPath of sessionDirs) {
           try {
-            const session = parsePiSession(dirPath, entry);
+            const session = parsePiSession(dirPath, entry, digests);
             if (skipId === session.id) continue;
 
             const updatedMs = Date.parse(session.updated_at);
@@ -273,6 +285,7 @@ function buildPiAdapter(
           }
         }
 
+        digests.close();
         results = sortByIsoDesc(results, "updated_at");
         // limit: 0 or undefined means "all"
         if (opts.limit && opts.limit > 0) {
@@ -294,17 +307,19 @@ function buildPiAdapter(
         const rootPath = resolvePiPath(entry, options);
         const sessionDirs = collectSessionDirs(rootPath);
         const results: SessionSummary[] = [];
+        const digests = openPiDigests(entry.alias, options.listCacheDir);
 
         for (const dirPath of sessionDirs) {
           try {
             if (sessionUsesTool(dirPath, needle)) {
-              results.push(parsePiSession(dirPath, entry));
+              results.push(parsePiSession(dirPath, entry, digests));
             }
           } catch {
             // Skip dirs that fail to parse
           }
         }
 
+        digests.close();
         return sortByIsoDesc(results, "updated_at");
       } catch (error) {
         const message = errorMessage(error);
@@ -397,11 +412,11 @@ function collectSessionDirs(rootPath: string): string[] {
   return dirs;
 }
 
-function parsePiSession(dirPath: string, entry: OtherAgentEntry): SessionSummary {
+function parsePiSession(dirPath: string, entry: OtherAgentEntry, digests: PiDigests): SessionSummary {
   const sessionId = basename(dirPath);
   const files = collectJsonlFiles(dirPath);
 
-  // Collect all JSONL files across the session directory
+  // Merge the per-file digests in file order
   let title: string | undefined;
   let messageCount = 0;
   let minTimestamp: string | undefined;
@@ -409,50 +424,12 @@ function parsePiSession(dirPath: string, entry: OtherAgentEntry): SessionSummary
   let parentSessionId: string | undefined;
 
   for (const filePath of files) {
-    const lines = splitJsonlLines(readFileSync(filePath, "utf8"));
-
-    for (let i = 0; i < lines.length; i += 1) {
-      const raw = lines[i].trim();
-      if (raw.length === 0) continue;
-
-      let record: PiRecord;
-      try {
-        record = JSON.parse(raw) as PiRecord;
-      } catch {
-        continue;
-      }
-
-      // Extract parentSessionId from any event (mirrors claude.ts
-      // parent_session_id / zcode.ts session.parent_id).
-      if (!parentSessionId) {
-        parentSessionId = readOptionalString(record.parentId);
-      }
-
-      if (record.timestamp) {
-        const context = `Pi timestamp invalid for ${sessionId} at ${filePath}:${i + 1}`;
-        const timestampIso = normalizeTimestamp(record.timestamp, context);
-        minTimestamp = minTimestamp ? minIso(minTimestamp, timestampIso) : timestampIso;
-        maxTimestamp = maxTimestamp ? maxIso(maxTimestamp, timestampIso) : timestampIso;
-      }
-
-      if (record.type === "message" && record.message) {
-        messageCount += 1;
-        if (!title && record.message.role === "user") {
-          const content = record.message.content;
-          if (Array.isArray(content)) {
-            const textPart = content.find(
-              (c): c is { type: "text"; text: string } =>
-                c.type === "text" && typeof (c as { text?: unknown }).text === "string" && ((c as { text: string }).text.length > 0)
-            );
-            if (textPart?.text) {
-              title = textPart.text.slice(0, 120);
-            }
-          } else if (typeof content === "string" && content.trim().length > 0) {
-            title = content.slice(0, 120);
-          }
-        }
-      }
-    }
+    const digest = digests.of(filePath, sessionId);
+    title ||= digest.title;
+    parentSessionId ||= digest.parentSessionId;
+    messageCount += digest.messageCount;
+    if (digest.min) minTimestamp = minTimestamp ? minIso(minTimestamp, digest.min) : digest.min;
+    if (digest.max) maxTimestamp = maxTimestamp ? maxIso(maxTimestamp, digest.max) : digest.max;
   }
 
   if (!minTimestamp || !maxTimestamp) {
