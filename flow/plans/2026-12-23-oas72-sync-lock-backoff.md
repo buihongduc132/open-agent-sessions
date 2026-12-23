@@ -18,7 +18,7 @@
 - Overlap on 2026-12-08 came from orphaned REMOTE processes, fixed by PR #70; not from cron overlap.
 
 ## Approach
-New `src/core/sync-guard.ts`, called by `syncHost`. Lock = `BEGIN EXCLUSIVE` (busy_timeout 0) on `<replicaDir>/<host>.lock.db` via `bun:sqlite`: an OS file lock, atomic, freed by the kernel when the process dies, so no PID, no stale lock, no takeover race. Failure state = `<replicaDir>/<host>.sync-state.json`. Keep the cron flock. Rejected: PID lockfile (PID reuse = permanent skip; empty-file takeover race).
+New `src/core/sync-guard.ts`, called by `syncHost`. Lock = `BEGIN EXCLUSIVE` (busy_timeout 0) on `<replicaDir>/<host>.lock.db` via `bun:sqlite`: an OS file lock, atomic, freed by the kernel when the process dies, so no PID, no stale lock, no takeover race. Create the replica dir (0700) BEFORE opening the lock. Only `SQLITE_BUSY` means "already running". Sanitise the host name in both file names. Test: start with no replica dir. Failure state = `<replicaDir>/<host>.sync-state.json`. Keep the cron flock. Rejected: PID lockfile (PID reuse = permanent skip; empty-file takeover race).
 
 ## Non-goals
 - Remote MemoryMax wrapper (issue says optional) · `--fresh` live pulls (user runs them on purpose).
@@ -56,4 +56,4 @@ Adjacent: `session list` from replica, `session list --fresh`, main2 cron pull o
 RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> live proof. Rollback: `git revert`; delete `*.lock.db` / `*.sync-state.json` in `~/.cache/oas/index`.
 
 ## Root cause
-this is the deepest root cause. Which is the root cause of the unguarded manual overlap and unlimited retry: the guard lives in the cron line, not in `syncHost`. Verifier verdict: PENDING.
+this is the deepest root cause. Which is the root cause of the unguarded manual overlap and unlimited retry: the guard lives in the cron line, not in `syncHost`. Verifier verdict: APPROVE (agent a4652a9a714b3b15b, plan e385589).
