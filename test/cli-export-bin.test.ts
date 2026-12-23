@@ -7,6 +7,9 @@ import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
+import { useTempXdgCache } from "./helpers/temp-cache";
+
+useTempXdgCache();
 
 // Repo root derived from this file's location (portable — no hardcoded home path).
 const REPO = resolve(dirname(import.meta.path as never), "..");

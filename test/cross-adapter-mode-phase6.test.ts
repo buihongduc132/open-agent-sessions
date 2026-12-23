@@ -29,6 +29,9 @@ import { createClaudeAdapter } from "../src/adapters/claude";
 import { createAntigravityAdapter } from "../src/adapters/antigravity";
 import { createZcodeAdapter } from "../src/adapters/zcode";
 import type { Adapter, SessionMessage } from "../src/core/types";
+import { useTempXdgCache } from "./helpers/temp-cache";
+
+useTempXdgCache();
 
 // ============================================================================
 // Shared fixtures

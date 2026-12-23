@@ -1,6 +1,7 @@
 /**
  * Plan Task 4 [U2]. Per-file stats row cache, keyed by computeFingerprint (G6). File mode 0600.
- * Rows are metadata only (no title, no text), so the cache holds no transcript content (G8).
+ * Stats rows are metadata only (no title, no text), so that cache holds no transcript content (G8).
+ * The pi list digest (issue #71) reuses this store and does keep the session title.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

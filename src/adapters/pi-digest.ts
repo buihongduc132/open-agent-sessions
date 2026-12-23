@@ -31,7 +31,7 @@ export interface PiDigests {
 
 export function openPiDigests(alias: string, baseDir?: string): PiDigests {
   const base = baseDir ?? join(process.env.XDG_CACHE_HOME || join(homedir(), ".cache"), "oas");
-  const cache = createRowCache<PiDigest>(join(base, "list", `pi-${alias.replace(/[^A-Za-z0-9._-]/g, "_")}`));
+  const cache = createRowCache<PiDigest>(join(base, "list", `pi-${encodeURIComponent(alias)}`));
   const seen = new Set<string>();
   let added = 0;
 
