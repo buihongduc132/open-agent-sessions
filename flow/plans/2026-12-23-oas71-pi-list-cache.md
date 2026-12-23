@@ -70,4 +70,4 @@ Adjacent: `oas session search`, `oas session detail --agent pi`, `oas stats` (sh
 RED (agent A) -> GREEN (agent B) -> `bun test` in pueue -> verifier -> PR + CI -> merge -> pull on main4 + main2 -> warm -> live proof. Rollback: `git revert` + delete `~/.cache/oas/list`.
 
 ## Root cause
-this is the deepest root cause. Which is the root cause of the slow/large remote list (#71) and of the sync runs near the 300 s limit that fed the 2026-12-08 orphan pile-up: the pi adapter re-reads every session file in full on every list. Evidence: per-adapter timing 286.5 s of ~312 s. Verifier verdict: PENDING.
+this is the deepest root cause. Which is the root cause of the slow/large remote list (#71) and of the sync runs near the 300 s limit that fed the 2026-12-08 orphan pile-up: the pi adapter re-reads every session file in full on every list. Evidence: per-adapter timing 286.5 s of ~312 s. Verifier verdict: APPROVE (agent a4652a9a714b3b15b, plan 0f1ad69).
