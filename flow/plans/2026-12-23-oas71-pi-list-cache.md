@@ -23,7 +23,7 @@
 Reuse `createRowCache` (make generic) + `fileFingerprint` (path, size, mtime). Rejected: config disable (loses data); SNIPPET_BATCH 8->2 (snippet phase is 7 s of 265 s).
 
 ## Non-goals / Later
-- pi `parentId` (message link) read as parent session hides pi sessions from default list: separate bug, file an issue.
+- pi `parentId` (message link) read as parent session hides pi sessions from default list: separate bug, file an issue. The issue records the dependency: pi detail/snippet load still reads a whole session dir, so bound that read BEFORE the parentId fix un-hides sessions.
 - codex list 22 s; `session search` cost (#74).
 
 ## Items
@@ -35,6 +35,10 @@ Reuse `createRowCache` (make generic) + `fileFingerprint` (path, size, mtime). R
 ## Behaviour contract (unchanged output)
 - title = first user text in file order; message_count = sum; created/updated = min/max over files; parentSessionId = first parentId in file order; invalid timestamp still fails the listing and is not cached.
 - Cache: `<listCacheDir | XDG_CACHE_HOME/oas | ~/.cache/oas>/list/pi-<alias>/rows.json`, mode 0600; adapter option `listCacheDir`. Corrupt cache = empty. Deleted files drop out.
+
+- Digest cache has its OWN parser version constant (`pi-list-1`) in the fingerprint; a change of digest logic bumps it.
+- `retain` (drop deleted files) runs ONLY after a complete `listSessions` walk. Never during a periodic flush, never from `searchSessions`, time-range, detail or tool search.
+- Every pi test (old and new) points the cache at a temp dir (`listCacheDir` or `XDG_CACHE_HOME`); no test writes the real HOME.
 
 ## Coverage
 | U | items |
