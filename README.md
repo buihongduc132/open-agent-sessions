@@ -229,6 +229,7 @@ oas session list --fresh       # live ssh pull, as in Multi-machine above
 - A host never synced prints `host <name>: not synced yet, run oas sync` on stderr.
 - `--roots-only`, `--sub-only`, `--children-of` need live data: use them with `--fresh`.
 - `ops/deploy/oas-host.sh <ssh-host>` writes the `hosts:` block and installs one user cron line marked `# oas-sync` (every 10 minutes, `flock -n`, log in `~/.cache/oas/sync.log`). Run it twice: still one line.
+- `oas sync` runs one pull per host at a time, also against a manual run (`sync already running, skipped`). After 3 consecutive timeouts the host is retried after 10, 20, 40, then 60 minutes; the message names the state file to delete for an immediate retry.
 - `oas session read|detail --host main2` when main2 is down exits 1 with `session body lives on main2, not synced (host unreachable)`: the body exists only on that machine.
 
 ## Configuration

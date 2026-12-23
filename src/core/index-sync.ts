@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { HostEntry } from "../config/types";
 import { hostMsg, pullHost, readCache } from "./hosts";
 import type { PullOpts } from "./hosts";
+import { acquireSyncLock, activeBackoff, recordSyncResult } from "./sync-guard";
 import type { SessionSummary } from "./types";
 
 /** Flags the replica path cannot honour (replica rows carry no parent id). Names without "--". */
@@ -91,10 +92,9 @@ export function ageText(ts: string, now: number = Date.now()): string {
   return `${Math.floor(hours / 24)}d`;
 }
 
-/** Sync one host into the replica dir (opts.cacheDir default defaultReplicaDir()). Never throws. */
-export async function syncHost(host: HostEntry, opts?: PullOpts): Promise<SyncResult> {
+/** Pull one host and write its replica. Caller holds the host lock. */
+async function pullReplica(host: HostEntry, dir: string, opts?: PullOpts): Promise<SyncResult> {
   const start = Date.now();
-  const dir = opts?.cacheDir ?? defaultReplicaDir();
   try {
     const pull = await pullHost(
       host,
@@ -102,6 +102,7 @@ export async function syncHost(host: HostEntry, opts?: PullOpts): Promise<SyncRe
       ["--format", "json", "--limit", "0", "--with-snippet"],
       { ...opts, cacheDir: dir },
     );
+    recordSyncResult(dir, host.name, !pull.ok && pull.timedOut === true, (opts?.now ?? Date.now)());
     if (!pull.ok) {
       const prior = readReplica(host.name, dir);
       return {
@@ -125,6 +126,27 @@ export async function syncHost(host: HostEntry, opts?: PullOpts): Promise<SyncRe
     return { host: host.name, ok: true, line, rows: replica.rows.length };
   } catch {
     return { host: host.name, ok: false, line: hostMsg.notWritten(host.name) };
+  }
+}
+
+/**
+ * Sync one host into the replica dir (opts.cacheDir default defaultReplicaDir()), unless a sync
+ * of that host already runs or the host is backed off after repeated timeouts. Never throws.
+ */
+export async function syncHost(host: HostEntry, opts?: PullOpts): Promise<SyncResult> {
+  const dir = opts?.cacheDir ?? defaultReplicaDir();
+  const release = acquireSyncLock(dir, host.name);
+  if (!release) return { host: host.name, ok: false, line: hostMsg.syncRunning(host.name) };
+  try {
+    const backoff = activeBackoff(dir, host.name, (opts?.now ?? Date.now)());
+    if (backoff) {
+      const minutes = Math.ceil(backoff.remainingMs / 60000);
+      const line = hostMsg.backedOff(host.name, backoff.timeouts, minutes, backoff.stateFile);
+      return { host: host.name, ok: false, line };
+    }
+    return await pullReplica(host, dir, opts);
+  } finally {
+    release();
   }
 }
 
