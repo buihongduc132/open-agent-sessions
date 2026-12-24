@@ -26,8 +26,13 @@ export function normalizeName(raw: string): { kind: RefKind; name: string } | nu
   return NAME.test(name) ? { kind, name } : null;
 }
 
-/** Cmd dirs: pi prompts, the cli-agent-cmd repo, the inject hook's cached clone of it, codex prompts. */
-const CMD_FILE = /(?:^|\/)(?:\.pi\/agent\/prompts|cli-agent-cmd\/cmds\/pi|cmd-pallet\/repo\/cmds\/pi|\.codex\/prompts)\/+([^/]+)\.md$/;
+/**
+ * Cmd dirs: pi prompts, the cli-agent-cmd repo, the inject hook's cached clone of it, codex prompts, claude
+ * commands; and the copies of cmds that agy reads as skills.
+ */
+const CMD_FILE =
+  /(?:^|\/)(?:\.pi\/agent\/prompts|cli-agent-cmd\/cmds\/pi|cmd-pallet\/repo\/cmds\/pi|\.codex[^/]*\/prompts|\.claude[^/]*\/commands\/pi)\/+([^/]+)\.md$/;
+const AGY_CMD_COPY = /(?:^|\/)\.gemini\/agy-cmd-skills\/+([^/]+)\/SKILL\.md$/;
 
 /** A content hash as dir name (a bot's skill revision copies) is not a name. */
 const HASH = /^[0-9a-f]{32,}$/;
@@ -39,7 +44,7 @@ function itemName(name: string | undefined): string | null {
 /** The item a file belongs to, or null. */
 export function classifyPath(path: string): { kind: ItemKind; name: string } | null {
   if (!path.endsWith(".md")) return null;
-  const cmd = CMD_FILE.exec(path);
+  const cmd = CMD_FILE.exec(path) ?? AGY_CMD_COPY.exec(path);
   if (cmd) {
     const name = itemName(cmd[1]);
     return name ? { kind: "cmd", name } : null;

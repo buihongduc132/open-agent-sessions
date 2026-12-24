@@ -3,7 +3,7 @@
  * Shell and codex-JavaScript parsing live in detect-shell.ts. A rule change needs a USES_RULES_VERSION bump.
  */
 import { asRecord, asString } from "../stats/extract/common";
-import { normalizeName, pathUse, type Sink } from "./names";
+import { classifyPath, normalizeName, pathUse, type Sink } from "./names";
 import { codexCalls, shellUses } from "./detect-shell";
 import { SCAN_LIMIT, type RefKind, type UseHow, type UseRef } from "./types";
 
@@ -15,7 +15,7 @@ export const BUILTIN_SLASH: ReadonlySet<string> = new Set([
   "help", "clear", "compact", "model", "status", "config", "init", "exit", "quit", "resume", "context", "cost",
   "usage", "login", "logout", "mcp", "memory", "agents", "hooks", "permissions", "plugin", "plan", "branch",
   "rewind", "fast", "effort", "review", "doctor", "export", "ide", "theme", "vim", "bug", "feedback", "tasks",
-  "skills", "reload-plugins", "new", "fork",
+  "skills", "reload-plugins", "new", "fork", "goal", "loop",
 ]);
 
 const SHELL_TOOLS = new Set([
@@ -139,7 +139,7 @@ export function detectInjected(text: string): UseRef[] {
   const refs = refSet();
   for (const m of text.matchAll(MARKER)) {
     const n = normalizeName(m[1]);
-    if (n) refs.add(m[2].endsWith("SKILL.md") ? "skill" : "cmd", n.name, "typed");
+    if (n) refs.add(classifyPath(m[2])?.kind ?? (m[2].endsWith("SKILL.md") ? "skill" : "cmd"), n.name, "typed");
   }
   return refs.list();
 }

@@ -9,7 +9,7 @@ import { asRecord, asString, toIso } from "../stats/extract/common";
 import { resolveProject } from "../stats/project";
 import { detectToolUse } from "./detect";
 import { readNewLines } from "./jsonl";
-import type { UseLedger } from "./ledger";
+import type { StoredEvent, UseLedger } from "./ledger";
 import {
   COMMON,
   LEADING_SLASH,
@@ -22,7 +22,7 @@ import {
   typed,
   type StoreReader,
 } from "./readers-jsonl";
-import type { StoreRef, UseEvent, UseRef } from "./types";
+import type { StoreRef, UseRef } from "./types";
 
 const CLAUDE_NEEDLES = [...COMMON, ...LEADING_SLASH, '"prompt":"/', '"Skill"'];
 /** Lines that are never a use (D7) and large. */
@@ -73,30 +73,12 @@ const real = (p: string): string | null => {
   }
 };
 
-/** Session ids that have a transcript file in any claude store of this home. */
-function transcriptSessions(dirs: string[]): Set<string> {
-  const ids = new Set<string>();
-  const seen = new Set<string>();
-  for (const dir of dirs) {
-    const projects = real(join(dir, "projects"));
-    if (!projects || seen.has(projects)) continue;
-    seen.add(projects);
-    for (const project of readdirSync(projects)) {
-      try {
-        for (const f of readdirSync(join(projects, project))) if (f.endsWith(".jsonl")) ids.add(f.slice(0, -6));
-      } catch {
-        // not a directory
-      }
-    }
-  }
-  return ids;
-}
-
 const HISTORY_NEEDLES = ['"display":"/', "\\n/", "cmd-pallet", ":cli-skill-", "skill/", "command-name>"];
 
 /**
- * Typed prompts of sessions whose transcript is gone. The store that owns a history file is the first claude dir
- * that reaches it, so a shared (symlinked) history is read once.
+ * Typed prompts of `history.jsonl`, for every session: the ledger drops a row that repeats a typed use of the
+ * transcript. The store that owns a history file is the first claude dir that reaches it, so a shared (symlinked)
+ * history is read once.
  */
 function claudeHistory(store: StoreRef, ledger: UseLedger): void {
   const own = dirname(store.root);
@@ -105,12 +87,11 @@ function claudeHistory(store: StoreRef, ledger: UseLedger): void {
   const dirs = claudeDirs(dirname(own));
   const owner = dirs.find((d) => real(join(d, "history.jsonl")) === history);
   if (owner && owner !== own) return;
-  const known = transcriptSessions([...dirs, own]);
-  const events: UseEvent[] = [];
-  // Read whole every run: a session gets its history uses once its transcript is gone, and the file is small.
+  const events: StoredEvent[] = [];
+  // Read whole every run: the file is small.
   const state = readNewLines(history, null, HISTORY_NEEDLES, (rec) => {
     const sessionId = asString(rec.sessionId);
-    if (!sessionId || known.has(sessionId)) return;
+    if (!sessionId) return;
     const refs = typed(rec.display);
     if (refs.length) toEvents(store, { sessionId, ts: toIso(rec.timestamp), project: resolveProject(asString(rec.project)), refs }, events);
   });
@@ -133,6 +114,7 @@ export const readClaude: StoreReader = (store, since, ledger) => {
           ts: toIso(rec.timestamp),
           project: resolveProject(asString(rec.cwd)),
           refs,
+          uuid: asString(rec.uuid),
         };
       },
     }),

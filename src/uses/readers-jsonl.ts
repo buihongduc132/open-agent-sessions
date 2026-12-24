@@ -10,8 +10,8 @@ import { resolveProject } from "../stats/project";
 import { agyProjects } from "../usage/extract-files";
 import { detectInjected, detectToolUse, detectTyped } from "./detect";
 import { readNewLines, type FileState } from "./jsonl";
-import type { UseLedger } from "./ledger";
-import type { StoreRef, UseEvent, UseRef } from "./types";
+import type { StoredEvent, UseLedger } from "./ledger";
+import type { StoreRef, UseRef } from "./types";
 
 export interface ReadResult {
   oldest: string | null;
@@ -24,9 +24,11 @@ export interface Found {
   ts: string | undefined;
   project: string | null;
   refs: UseRef[];
+  /** Record id (claude): a forked session repeats records under the same id. */
+  uuid?: string;
 }
 
-export function toEvents(store: StoreRef, found: Found, into: UseEvent[]): void {
+export function toEvents(store: StoreRef, found: Found, into: StoredEvent[]): void {
   if (!found.ts) return;
   for (const ref of found.refs) {
     into.push({
@@ -37,6 +39,7 @@ export function toEvents(store: StoreRef, found: Found, into: UseEvent[]): void 
       ts: found.ts,
       project: found.project,
       ...ref,
+      uuid: found.uuid,
     });
   }
 }
@@ -105,7 +108,7 @@ export function scanStore(store: StoreRef, since: string, ledger: UseLedger, spe
         // Unchanged: opening thousands of files to probe them is the cost of a later run.
         if (prev && prev.size === st.size && prev.mtimeMs === st.mtimeMs) continue;
         const parser = spec.open(file, prev, mtime);
-        const events: UseEvent[] = [];
+        const events: StoredEvent[] = [];
         const next = readNewLines(
           file,
           prev,
@@ -142,7 +145,7 @@ export function finishResult(store: StoreRef, ledger: UseLedger, failed: string 
 }
 
 /** Needles every harness shares: the files and the names that a use can be written with. */
-export const COMMON = ["SKILL.md", "prompts", "cmds/pi", "cmd_get", "cmd_palette", "cmd-pallet", "skill_view", "skill_manage", "command-name>", ":cli-skill-", "skill/"];
+export const COMMON = ["SKILL.md", "prompts", "cmds/pi", "commands/pi", "cmd_get", "cmd_palette", "cmd-pallet", "skill_view", "skill_manage", "command-name>", ":cli-skill-", "skill/"];
 /** A typed `/x`: at the start of a JSON string or after a newline inside it. */
 export const LEADING_SLASH = ['"content":"/', '"text":"/', "\\n/"];
 
@@ -167,6 +170,8 @@ function json(value: unknown): unknown {
 
 // ---------------------------------------------------------------- codex
 
+/** Enough for the whole session_meta line, which holds the instructions of the thread. */
+const FIRST_LINE = 256 * 1024;
 const CODEX_NEEDLES = [...COMMON, ...LEADING_SLASH, "session_meta", '"Skill"'];
 const CODEX_SKIP = ['"type":"function_call_output"', '"type":"custom_tool_call_output"', '"type":"world_state"', '"type":"reasoning"', '"type":"compacted"'];
 
@@ -187,7 +192,10 @@ export const readCodex: StoreReader = (store, since, ledger) =>
     skip: CODEX_SKIP,
     open: (file) => {
       // the first line says whether this thread is a sub-agent: its messages are then its brief (D7)
-      const subagent = /"(?:subagent"|thread_source":"subagent)/.test(fileText(file, 4096).split("\n")[0]);
+      const meta = fileText(file, FIRST_LINE).split("\n")[0];
+      const subagent = /"(?:subagent"|thread_source":"subagent)/.test(meta.slice(0, 4096));
+      // a sub-agent rollout starts with a copy of the parent thread: records below this ordinal are that copy
+      const ownFrom = Number(/"subagent_history_start_ordinal":\s*(\d+)/.exec(meta)?.[1] ?? 0);
       return {
         record(rec, state) {
           const payload = asRecord(rec.payload);
@@ -197,7 +205,7 @@ export const readCodex: StoreReader = (store, since, ledger) =>
             state.cwd ??= asString(payload.cwd) ?? null;
             return;
           }
-          if (rec.type !== "response_item") return;
+          if (rec.type !== "response_item" || (typeof rec.ordinal === "number" && rec.ordinal < ownFrom)) return;
           const refs = codexRefs(payload, subagent);
           if (!refs.length) return;
           return {

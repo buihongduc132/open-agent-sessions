@@ -1,8 +1,8 @@
 /**
- * D3: which item files a shell command reads or writes, and the tool calls inside codex `exec` JavaScript.
+ * D3: which item files a shell command reads or writes (also in `for` loops and over ssh), and the tool calls inside codex `exec` JavaScript.
  * A small quote-aware splitter, not a shell: heredoc bodies and comments are dropped, `VAR=path` and `cd` are followed.
  */
-import { normalizeName, pathUse, type Sink } from "./names";
+import { expandBraces, normalizeName, pathUse, type Sink } from "./names";
 
 const READERS = new Set(["cat", "bat", "head", "tail", "less", "nl", "awk"]);
 const PREFIX_WORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "nohup", "nice", "command", "exec"]);
@@ -116,53 +116,162 @@ function commandStart(words: string[], vars: Map<string, string>): number {
   return i;
 }
 
-function runSegments(command: string, start: string | null, add: Sink, depth: number): void {
-  const vars = new Map<string, string>();
-  let cwd = start;
-  for (const words of segments(dropHeredocs(command))) {
-    const i = commandStart(words, vars);
-    if (i >= words.length) continue;
-    const cmd = words[i].slice(words[i].lastIndexOf("/") + 1);
-    const args: string[] = [];
-    for (let k = i + 1; k < words.length; k++) {
-      const w = substitute(words[k], vars).replace(/\)+$/, "");
-      if (w === ">") {
-        // a redirect target is written
-        const target = words[++k];
-        if (target !== undefined) pathUse(joinPath(cwd, substitute(target, vars)), "edit", add);
-      } else args.push(w);
-    }
-    if (cmd === "cd" || cmd === "pushd") {
-      const dir = args.find((a) => !a.startsWith("-"));
-      if (dir) cwd = joinPath(cwd, dir);
-    } else if (READERS.has(cmd)) {
-      for (const a of args) if (!a.startsWith("-")) pathUse(joinPath(cwd, a), "read", add);
-    } else if (cmd === "sed") {
-      const inPlace = args.some((a) => /^-[A-Za-z]*i/.test(a) || a.startsWith("--in-place"));
-      const quiet = args.some((a) => /^-[A-Za-z]*n[A-Za-z]*$/.test(a) || a === "--quiet" || a === "--silent");
-      if (inPlace || quiet) for (const a of args) if (!a.startsWith("-")) pathUse(joinPath(cwd, a), inPlace ? "edit" : "read", add);
-    } else if (cmd === "cmd-pallet") {
-      const [verb, name] = args.filter((a) => !a.startsWith("-"));
-      if ((verb === "read" || verb === "get" || verb === "run") && name) {
-        const n = normalizeName(name);
-        if (n) add(n.kind, n.name, "called");
-      }
-    } else if ((cmd === "bash" || cmd === "sh" || cmd === "zsh") && depth < 2) {
-      const c = args.findIndex((a) => /^-[a-z]*c$/.test(a));
-      if (c >= 0 && args[c + 1]) runSegments(args[c + 1], cwd, add, depth + 1);
+/** State of one command line; `runs` (loop body runs left) is shared with the shells it starts. */
+interface Shell {
+  vars: Map<string, string>;
+  cwd: string | null;
+  add: Sink;
+  depth: number;
+  runs: { left: number };
+}
+
+/** `for` loops: words per loop and body runs per command that are followed. */
+const LOOP_WORDS = 50;
+const LOOP_RUNS = 200;
+
+/** The first word of a segment that is not a shell keyword in front of another command. */
+function keywordAt(words: string[]): number {
+  let i = 0;
+  while (i < words.length - 1 && /^\(*(do|then|else|elif|if|\{|!|time)?$/.test(words[i])) i++;
+  return i;
+}
+
+const keyword = (words: string[]): string => words[keywordAt(words)].replace(/^\(+|\)+$/g, "");
+
+interface Loop {
+  name: string;
+  words: string[];
+  body: string[][];
+  /** Index of the segment of `done`. */
+  end: number;
+}
+
+/** `for NAME in WORD…; do BODY; done` starting at segment `i`, or null. */
+function loopAt(segs: string[][], i: number): Loop | null {
+  const header = segs[i];
+  const k = keywordAt(header);
+  if (header[k]?.replace(/^\(+/, "") !== "for" || header[k + 2] !== "in") return null;
+  let start = i + 1;
+  while (start < segs.length && segs[start][0] !== "do") start++;
+  if (start === segs.length) return null;
+  let depth = 1;
+  let end = start;
+  for (; end < segs.length; end++) {
+    const word = keyword(segs[end]);
+    if (word === "for" || word === "while" || word === "until" || word === "select") depth++;
+    else if (word === "done" && --depth === 0) break;
+  }
+  return { name: header[k + 1], words: header.slice(k + 3), body: segs.slice(start, end), end };
+}
+
+/** The words a loop runs over. A word whose value is not in the text (`$(…)`, backtick, `*`, unknown var) is skipped. */
+function loopWords(raw: string[], vars: Map<string, string>): string[] {
+  const out: string[] = [];
+  let parens = 0; // inside a `$(…)` that was split into words
+  let tick = false;
+  for (const word of raw) {
+    const inside = parens > 0 || tick;
+    if (parens > 0 || word.includes("$(")) parens = Math.max(0, parens + word.split("(").length - word.split(")").length);
+    if (word.split("`").length % 2 === 0) tick = !tick;
+    if (inside) continue;
+    const value = substitute(word, vars).replace(/^\$(HOME|\{HOME\})(?=\/|$)/, "~");
+    for (const w of expandBraces(value)) {
+      if (!/[`*$]/.test(w)) out.push(w);
+      if (out.length >= LOOP_WORDS) return out;
     }
   }
+  return out;
+}
+
+/** `ssh [options] HOST [options] COMMAND…` -> the command text, or "". */
+function sshCommand(args: string[]): string {
+  let host = false;
+  let i = 0;
+  for (; i < args.length; i++) {
+    const a = args[i];
+    if (a.startsWith("-")) {
+      // flags may be bundled; a value follows the first letter that takes one, attached or as the next word
+      const at = a.slice(1).search(/[BbcDEeFIiJLlmOoPpQRSWw]/);
+      if (at >= 0 && at + 2 === a.length) i++;
+    } else if (!host) host = true;
+    else break;
+  }
+  return args.slice(i).join(" ");
+}
+
+function runSegment(words: string[], shell: Shell): void {
+  const { vars, add, depth } = shell;
+  const i = commandStart(words, vars);
+  if (i >= words.length) return;
+  const cmd = words[i].slice(words[i].lastIndexOf("/") + 1);
+  const args: string[] = [];
+  for (let k = i + 1; k < words.length; k++) {
+    const w = substitute(words[k], vars).replace(/\)+$/, "");
+    if (w === ">") {
+      // a redirect target is written
+      const target = words[++k];
+      if (target !== undefined) pathUse(joinPath(shell.cwd, substitute(target, vars)), "edit", add);
+    } else args.push(w);
+  }
+  if (cmd === "cd" || cmd === "pushd") {
+    const dir = args.find((a) => !a.startsWith("-"));
+    if (dir) shell.cwd = joinPath(shell.cwd, dir);
+  } else if (READERS.has(cmd)) {
+    for (const a of args) if (!a.startsWith("-")) pathUse(joinPath(shell.cwd, a), "read", add);
+  } else if (cmd === "sed") {
+    const inPlace = args.some((a) => /^-[A-Za-z]*i/.test(a) || a.startsWith("--in-place"));
+    const quiet = args.some((a) => /^-[A-Za-z]*n[A-Za-z]*$/.test(a) || a === "--quiet" || a === "--silent");
+    if (inPlace || quiet) for (const a of args) if (!a.startsWith("-")) pathUse(joinPath(shell.cwd, a), inPlace ? "edit" : "read", add);
+  } else if (cmd === "cmd-pallet") {
+    const [verb, name] = args.filter((a) => !a.startsWith("-"));
+    if ((verb === "read" || verb === "get" || verb === "run") && name) {
+      const n = normalizeName(name);
+      if (n) add(n.kind, n.name, "called");
+    }
+  } else if ((cmd === "bash" || cmd === "sh" || cmd === "zsh") && depth < 2) {
+    const c = args.findIndex((a) => /^-[a-z]*c$/.test(a));
+    if (c >= 0 && args[c + 1]) runText(args[c + 1], shell.cwd, shell);
+  } else if (cmd === "ssh" && depth < 2) {
+    const remote = sshCommand(args);
+    if (remote) runText(remote, null, shell);
+  }
+}
+
+function runList(segs: string[][], shell: Shell): void {
+  for (let i = 0; i < segs.length; i++) {
+    const loop = loopAt(segs, i);
+    if (!loop) {
+      runSegment(segs[i], shell);
+      continue;
+    }
+    for (const word of loopWords(loop.words, shell.vars)) {
+      if (shell.runs.left <= 0) break;
+      shell.runs.left--;
+      shell.vars.set(loop.name, word);
+      runList(loop.body, shell);
+    }
+    i = loop.end - 1; // `done` may redirect
+  }
+}
+
+/** A shell started by another one: own variables, the same budget of loop runs. */
+function runText(command: string, cwd: string | null, parent: Shell): void {
+  runList(segments(dropHeredocs(command)), { ...parent, vars: new Map(), cwd, depth: parent.depth + 1 });
+}
+
+function runCommand(command: string, cwd: string | null, add: Sink): void {
+  runList(segments(dropHeredocs(command)), { vars: new Map(), cwd, add, depth: 0, runs: { left: LOOP_RUNS } });
 }
 
 /** `command` = shell text, or argv (`["cat", path]`, `["bash", "-lc", script]`). */
 export function shellUses(command: unknown, cwd: string | undefined, add: Sink): void {
-  if (typeof command === "string") return runSegments(command, cwd ?? null, add, 0);
+  if (typeof command === "string") return runCommand(command, cwd ?? null, add);
   if (!Array.isArray(command)) return;
   const argv = command.filter((a): a is string => typeof a === "string");
   const shell = /(^|\/)(bash|sh|zsh)$/.test(argv[0] ?? "");
   const c = shell ? argv.findIndex((a) => /^-[a-z]*c$/.test(a)) : -1;
   const text = c >= 0 ? (argv[c + 1] ?? "") : argv.map((a) => `'${a.replace(/'/g, `'\\''`)}'`).join(" ");
-  runSegments(text, cwd ?? null, add, 0);
+  runCommand(text, cwd ?? null, add);
 }
 
 // ---------------------------------------------------------------- codex exec
