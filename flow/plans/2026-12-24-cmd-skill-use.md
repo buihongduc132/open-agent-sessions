@@ -321,3 +321,26 @@ Both 6,045 (was 5,187); only counter 67; only `oas` 122. No item with status `ne
 
 Item status differs for 40 of 718 items: 7 of them `used` or `rare` against one class lower or higher by D6, 11 `new` by D6, the rest one more use found by K1 or K2.
 
+## Amendment A3 (result of @V on the work; all protect [U3] and [U4])
+Reader:
+- A3.1 [B1] `UseSource.oldest` = oldest transcript or DB record only. Claude `history.jsonl` (typed prompts only) does not feed it, and `ledger.oldest()` ignores events from a `history.jsonl`. New field `UseSource.typedOldest: string | null` = oldest history entry (claude only, else null). It is in the events payload and in the report; text output shows it as "typed prompts since …".
+- A3.2 [B2] (a) A pulled payload replaces the saved one only when its window is at least as long. (b) A saved payload whose `window.since` is later than the asked `since` is used, but each of its sources gets `oldest` = the later of its own `oldest` and that `window.since` (same for `typedOldest`).
+- A3.3 Room bot text (`You are X, a bot in the room "…" in OpenMausBot`) has no typed use: the whole room history is replayed in each message. Personal bots keep the rule of `sent()`.
+- A3.4 grok: `oldest` = oldest `created_at` of the `summary.json` files (else file mtime).
+- `USES_RULES_VERSION` → `uses-3`.
+
+Page (kit input + builder):
+- A3.5 evidence: one entry per harness and machine = the earliest `oldest` of its sources; sources without any record are left out and counted in one text ("54 stores hold no record"). New optional field `evidence[].note` ("typed prompts since 2026-07-24", from the earliest `typedOldest`). `gap` stays: `oldest` later than the window start. The label has no profile name.
+- A3.6 new optional top field `"others": [{"name": "bd", "count": 136}]` from `report.unlisted` (all names, most sessions first). The page shows one line: "123 other names were used but are not in this list (removed, private or built-in)" and opens the names with their session count.
+- A3.7 "Least used" with a harness or machine filter: an item without a use in the filter but with a use elsewhere goes to the group "Not used with this choice", never to Never used / New. Without a filter nothing changes.
+- A3.8 records carry `"profile": "<alias>"` (optional); the drawer shows it beside harness and machine. Rows stay one per item, session, day.
+- A3.9 the page names the machines it counts ("Machines: bhd-main4, …").
+- A3.10 [K3 changed] daily job = systemd user timer, not cron: agent sessions on main4 run with `NoNewPrivs`, so `crontab` (setgid) fails there, and the other jobs of this host are user timers. `schedule.sh [--remove]` (executable) writes `~/.config/systemd/user/illustrate-usage.service` (oneshot, absolute python + build.py + `--oas`, `Nice=10`, `TimeoutStartSec=30min`) and `.timer` (`OnCalendar=*-*-* 06:17:00`, `Persistent=true`), then `systemctl --user daemon-reload` and `enable --now illustrate-usage.timer`. Twice = same files, one timer; `--remove` disables it and deletes both files; no other unit is touched; `systemctl` failure → non-zero exit. Tests use a fake `systemctl` on PATH and a temp `XDG_CONFIG_HOME`. A6 reads "started by the timer itself": `systemctl --user start` does not count; set a time a few minutes ahead with a drop-in, read the journal, delete the drop-in.
+
+No change, with reason:
+- `$(cat …/SKILL.md)` and `rtk read …/SKILL.md`: 0 of 1,566 matching tool-call lines in the 250 newest claude `clipwx` sessions.
+- 40 events of `/tmp` projects: an agent there still loaded the item.
+- `superpowers.<name>` and names not in the catalog: listed under A3.6.
+- `~/.grok-dev-*` and Paperclip provider stores: test and bot stores outside B5.
+
+RED for A3.1-A3.4 by agent A, for A3.5-A3.10 by agent C; GREEN by B and D.
