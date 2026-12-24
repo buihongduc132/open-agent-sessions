@@ -74,6 +74,18 @@
  *                      collect?: (window: { since: string; until: string }) => Promise<{ payloads, offline }>;
  *                      catalog?: CatalogEntry[] }): Promise<number>
  *   With deps.collect + deps.catalog set, nothing is read from the home dir.
+ *
+ * Amendment A4, src/uses/mounts.ts
+ *   export interface MountIo {
+ *     mounts(): string | null;                                // text of /proc/self/mounts; null = not readable
+ *     lstat(path: string): { isSymbolicLink(): boolean };     // throws like node (`code` ENOENT ...)
+ *     readlink(path: string): string;
+ *   }                                                         // default = readFileSync, lstatSync, readlinkSync
+ *   isNetworkPath(path: string, io?: MountIo): boolean        // path is absolute
+ *   useProject(cwd: string | null | undefined, io?: MountIo): string | null     // memo per cwd
+ *   All lstat / readlink calls of both go through `io`; none is on or below a network mount point.
+ *   collectLocalUses(home, host, window, { io? }) passes `io` on to the store discovery and the readers.
+ *   The signatures of discoverStores / READERS are free: the tests reach A4.4 through collectLocalUses only.
  * ────────────────────────────────────────────────────────────────────────────────────────────────────────────
  */
 import { Database } from "bun:sqlite";
@@ -205,3 +217,13 @@ export function markerBlock(name: string, path: string, match = `:cmd-pallet-${n
     `<auto-injected-cmd-pallet-content: ${name}/>`,
   ].join("\n");
 }
+
+// ------------------------------------------------------------------ mount table (A4)
+/** `/proc/self/mounts` text: a local root, then one line per [mount point, type], blanks escaped as `\\040`. */
+export const mountTable = (mounts: [string, string][]): string =>
+  [["/", "ext4"] as [string, string], ...mounts]
+    .map(([point, type], i) => `dev${i} ${point.replaceAll(" ", "\\040")} ${type} rw,relatime 0 0`)
+    .join("\n") + "\n";
+
+/** The recorded file calls on or below `point`. */
+export const below = (calls: string[], point: string): string[] => calls.filter((c) => c === point || c.startsWith(`${point}/`));
