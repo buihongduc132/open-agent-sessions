@@ -24,6 +24,8 @@ export interface UseRef {
   kind: RefKind;
   name: string;
   how: UseHow;
+  /** true = written as emoji, `cmd-pallet/x` or `skill/x`: near names may match. false = only the exact name counts. */
+  loose: boolean;
 }
 
 export interface UseEvent extends UseRef {
