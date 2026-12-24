@@ -14,7 +14,6 @@
  * ~1–5MB total).
  */
 
-import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SkillMatch } from "./types";
@@ -165,13 +164,4 @@ export async function openCache(
   return JsonCache.open(cacheDir, DEFAULT_PARSER_VERSION);
 }
 
-/** Compute the cache fingerprint for a session file. */
-export function computeFingerprint(
-  absPath: string,
-  size: number,
-  mtimeNs: bigint | number,
-  parserVersion: string,
-): string {
-  const input = `${absPath}|${size}|${mtimeNs.toString()}|${parserVersion}`;
-  return createHash("sha256").update(input).digest("hex");
-}
+export { computeFingerprint } from "../shared/fingerprint";

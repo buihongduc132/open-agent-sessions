@@ -157,8 +157,7 @@ function buildOpenCodeAdapter(
   }
 }
 
-function getOpenCodeDefaults(): OpenCodeStorageDefaults {
-  const home = homedir();
+export function getOpenCodeDefaults(home: string = homedir()): OpenCodeStorageDefaults {
   return {
     dbPath: join(home, ".local", "share", "opencode", "opencode.db"),
     jsonlPath: join(home, ".local", "share", "opencode", "opencode.jsonl"),

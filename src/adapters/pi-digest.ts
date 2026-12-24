@@ -6,7 +6,7 @@ import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { normalizeTimestamp } from "../core/normalize";
-import { computeFingerprint } from "../skill-usage/cache";
+import { computeFingerprint } from "../shared/fingerprint";
 import { createRowCache } from "../stats/rowcache";
 import { forEachJsonlLine, maxIso, minIso } from "./fs-utils";
 

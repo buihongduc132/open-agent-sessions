@@ -5,8 +5,8 @@ import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { computeFingerprint } from "../../skill-usage/cache";
 import { splitJsonlLines } from "../../adapters/fs-utils";
+import { computeFingerprint } from "../../shared/fingerprint";
 import { createRowCache, ROWCACHE_PARSER_VERSION, type RowCache } from "../rowcache";
 import type { AdapterSessionStats, TokenCounts } from "../types";
 

@@ -8,6 +8,7 @@ import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readF
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
+import { canResume, headHash, tailHash } from "../shared/file-resume";
 import { resolveProject } from "../stats/project";
 import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
@@ -37,7 +38,6 @@ export interface ClaudeUsageCache {
 }
 
 const CACHE_VERSION = 2;
-const PROBE = 4096;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -165,19 +165,6 @@ function parseLine(line: string, entry: FileEntry): void {
   ]);
 }
 
-/** sha1 of bytes [start, end) of an open file. */
-function hashRange(fd: number, start: number, end: number): string {
-  const len = Math.max(0, end - start);
-  const buf = new Uint8Array(len);
-  let got = 0;
-  while (got < len) {
-    const r = readSync(fd, buf, got, len - got, start + got);
-    if (r <= 0) break;
-    got += r;
-  }
-  return new Bun.CryptoHasher("sha1").update(buf.subarray(0, got)).digest("hex");
-}
-
 /** A cached entry is reused only when the file grew (or kept its size) and its head and consumed tail are unchanged. */
 function fileEntry(file: string, cache: ClaudeUsageCache | undefined): FileEntry {
   const fd = openSync(file, "r");
@@ -185,18 +172,13 @@ function fileEntry(file: string, cache: ClaudeUsageCache | undefined): FileEntry
   try {
     const size = fstatSync(fd).size;
     const cached = cache?.get(file);
-    const same =
-      !!cached &&
-      size >= cached.size &&
-      cached.offset <= size &&
-      hashRange(fd, 0, Math.min(PROBE, cached.size)) === cached.head &&
-      hashRange(fd, Math.max(0, cached.offset - PROBE), cached.offset) === cached.tail;
+    const same = !!cached && canResume(fd, size, cached);
     entry = same
       ? { ...cached!, recs: [...cached!.recs] }
       : { size: 0, head: "", tail: "", offset: 0, sessionId: null, cwd: null, anon: 0, recs: [] };
     if (entry.offset < size) readFrom(file, entry);
-    entry.head = hashRange(fd, 0, Math.min(PROBE, entry.size));
-    entry.tail = hashRange(fd, Math.max(0, entry.offset - PROBE), entry.offset);
+    entry.head = headHash(fd, entry.size);
+    entry.tail = tailHash(fd, entry.offset);
   } finally {
     closeSync(fd);
   }
