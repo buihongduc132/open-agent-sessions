@@ -84,6 +84,8 @@ export interface UsagePayload {
   ledgerFiles: number;
   quota: QuotaSnapshot | null;
   sources: SourceTotal[];
+  /** `${agent}|${sessionId}` of every session that has request-level records at source, BEFORE the window filter. */
+  requestSessions: string[];
 }
 
 export interface QuotaWindow {
