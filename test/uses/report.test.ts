@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   CatalogEntry, ItemKind, ReportItem, SkillsReport, UseEvent, UseRow, UseSource, UsesPayload,
 } from "../../src/uses/types";
-import { NOW, WINDOW, at, load, use } from "./fixtures";
+import { NOW, WINDOW, at, cmdPath, load, markerBlock, use } from "./fixtures";
 import { slashCommand } from "./stores";
 
 const OLD = "2026-09-01T00:00:00.000Z";
@@ -234,6 +234,58 @@ describe("item identity", () => {
     expect(r.items.map((i) => i.name)).toEqual(["only-skill", "abw"]);
     expect(r.items.every((i) => i.kind === "skill")).toBe(true);
     expect(r.rows.map((x) => x.name)).toEqual(["only-skill"]);
+  });
+});
+
+describe("A1.3 a typed /name may be a skill", () => {
+  const typedEvents = async (...texts: string[]): Promise<UseEvent[]> => {
+    const { detectTyped } = await load("uses/detect");
+    return texts.flatMap((text) => detectTyped(text)).map((ref: object) => use(ref as Partial<UseEvent>));
+  };
+
+  for (const text of ["/abw go", slashCommand("abw")]) {
+    test(`${JSON.stringify(text.split("\n")[0])}: skill only -> the skill; both catalogs -> the cmd`, async () => {
+      const events = await typedEvents(text);
+      expect(used(await build([entry("skill", "abw")], events))).toEqual(["skill:abw"]);
+      expect(used(await build([entry("skill", "abw"), entry("cmd", "abw")], events))).toEqual(["cmd:abw"]);
+    });
+  }
+
+  test("/pi:abw names a cmd: it does not count for the skill", async () => {
+    const r = await build([entry("skill", "abw")], await typedEvents("/pi:abw"));
+    expect(used(r)).toEqual([]);
+    expect(unlisted(r)).toEqual(["abw"]);
+  });
+
+  test("slash command + hook marker of one prompt -> 1 use", async () => {
+    const { detectInjected } = await load("uses/detect");
+    const marker = detectInjected(markerBlock("spb-plan", cmdPath("spb-plan"))).map((ref: object) => use(ref as Partial<UseEvent>));
+    const r = await build([entry("cmd", "spb-plan")], [...(await typedEvents(slashCommand("spb-plan"))), ...marker]);
+    expect(item(r, "spb-plan").uses).toBe(1);
+    expect(r.excluded.duplicate).toBe(1);
+  });
+});
+
+describe(":cli-skill-x: loose match", () => {
+  const catalog = [entry("skill", "pdf-documents"), entry("skill", "verifier-loop"), entry("cmd", "abw-remote")];
+  const emoji = async (name: string): Promise<SkillsReport> => {
+    const { detectTyped } = await load("uses/detect");
+    return build(catalog, detectTyped(`:cli-skill-${name}:`).map((ref: object) => use(ref as Partial<UseEvent>)));
+  };
+
+  test("by slug and by unique slug suffix", async () => {
+    expect(used(await emoji("pdf_documents"))).toEqual(["skill:pdf-documents"]);
+    expect(used(await emoji("loop"))).toEqual(["skill:verifier-loop"]);
+  });
+  test("a by-name call of a near name stays unlisted", async () => {
+    const r = await build(catalog, [use({ kind: "any", name: "loop" })]);
+    expect(used(r)).toEqual([]);
+    expect(unlisted(r)).toEqual(["loop"]);
+  });
+  test("a skill emoji does not count for a cmd", async () => {
+    const r = await emoji("abw-remote");
+    expect(used(r)).toEqual([]);
+    expect(unlisted(r)).toEqual(["abw-remote"]);
   });
 });
 

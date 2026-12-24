@@ -34,6 +34,7 @@ import {
   OPENCODE_SID,
   PI_SID,
   ZCODE_SID,
+  claudeAttachment,
   claudeNoise,
   claudeProjectDir,
   claudeTool,
@@ -81,7 +82,7 @@ const CASES: [string, (home: string) => StoreRef, Picked[]][] = [
     "claude: slash command, hook marker, Skill, Read, sidechain cmd_get",
     (h) => seedClaude(h),
     rows("claude", "clipwx", CLAUDE_SID, "proj-alpha", [
-      [at(0), "cmd", "spb-plan", "typed"],
+      [at(0), "any", "spb-plan", "typed"],
       [at(1), "cmd", "escalate-context", "typed"],
       [at(2), "any", "debugging", "called"],
       [at(3), "skill", "abw", "read"],
@@ -102,7 +103,7 @@ const CASES: [string, (home: string) => StoreRef, Picked[]][] = [
     "agy: USER_INPUT, SYSTEM_SDK marker, read_file, run_command, call_mcp_tool",
     seedAgy,
     rows("antigravity", "antigravity-cli", AGY_SID, null, [
-      [at(0), "cmd", "spb-plan", "typed"],
+      [at(0), "any", "spb-plan", "typed"],
       [at(1), "cmd", "escalate-context", "typed"],
       [at(2), "skill", "abw", "read"],
       [at(3), "skill", "debugging", "read"],
@@ -142,21 +143,24 @@ const CASES: [string, (home: string) => StoreRef, Picked[]][] = [
     ]),
   ],
   [
-    "grok: <user_query> only, tool_calls; ts = summary.json created_at",
+    "grok: <user_query> only, tool_calls incl. use_tool and search_replace; ts = summary.json created_at",
     seedGrok,
     rows("grok", "main", GROK_SID, "proj-eps", [
-      [GROK_CREATED, "cmd", "spb-plan", "typed"],
+      [GROK_CREATED, "any", "spb-plan", "typed"],
       [GROK_CREATED, "skill", "abw", "read"],
       [GROK_CREATED, "cmd", "abw-remote", "read"],
+      [GROK_CREATED, "any", "escalate-context", "called"],
+      [GROK_CREATED, "skill", "edited-one", "edit"],
     ]),
   ],
   [
-    "opencode: user text part, tool parts read / bash",
+    "opencode: user text part, tool parts read / bash / skill",
     seedOpencode,
     rows("opencode", "main", OPENCODE_SID, "proj-beta", [
       [at(0), "skill", "abw", "typed", true],
       [at(1), "skill", "debugging", "read"],
       [at(2), "cmd", "abw-remote", "read"],
+      [at(5), "any", "nomad", "called"],
     ]),
   ],
 ];
@@ -198,6 +202,55 @@ describe("one reader per harness", () => {
   });
 });
 
+describe("claude queued_command (A1.4)", () => {
+  const SID = "s-queued";
+  const queued = (ts: string, prompt: string, attachment: Record<string, unknown> = {}, record: Record<string, unknown> = {}) => ({
+    ...claudeAttachment(SID, ts, {
+      type: "queued_command",
+      prompt,
+      source_uuid: "src-1",
+      delivery_id: "del-1",
+      commandMode: "prompt",
+      origin: { kind: "human" },
+      timestamp: ts,
+      humanTurn: true,
+      ...attachment,
+    }),
+    ...record,
+  });
+
+  test("a prompt sent while the agent works is typed text, with the D8 and B5 exclusions", async () => {
+    const projects = join(home, ".claude", "projects");
+    const meta = (kind: string) => ({ origin: { kind }, isMeta: true, humanTurn: false });
+    writeJsonl(join(claudeProjectDir(projects), `${SID}.jsonl`), [
+      queued(at(0), `:cmd-pallet-queued-one: ${PROMPT} ${SECRET}`),
+      queued(at(1), "/spb-plan go"),
+      queued(at(2), "<task-notification>\n:cmd-pallet-noise-task:", {
+        commandMode: "task-notification",
+        origin: { kind: "task-notification" },
+        humanTurn: false,
+      }),
+      queued(at(3), '<agent-message from="x">\n:cmd-pallet-noise-peer:', meta("peer")),
+      queued(at(4), '<cross-session-message from="y">\n/noise-cross', meta("peer")),
+      queued(at(5), ":cmd-pallet-noise-coordinator:", { ...meta("coordinator"), commandMode: undefined }, { isSidechain: true }),
+      queued(at(6), ":cmd-pallet-noise-side:", {}, { isSidechain: true }),
+      queued(at(7), "type `:cmd-pallet-noise-quoted:` later"),
+      queued(at(8), "[slack-context v1]\n:cmd-pallet-noise-slack:\n[end slack-context]"),
+    ]);
+    const store: StoreRef = { agent: "claude", alias: "main", root: projects };
+    const want = rows("claude", "main", SID, "proj-alpha", [
+      [at(0), "cmd", "queued-one", "typed", true],
+      [at(1), "any", "spb-plan", "typed"],
+    ]);
+    const ledger = await open();
+    await read(store, ledger);
+    expect(pick(ledger.events(...ALL_TIME))).toEqual(want);
+    await read(store, ledger);
+    expect(pick(ledger.events(...ALL_TIME))).toEqual(want);
+    ledger.close();
+  });
+});
+
 describe("claude history.jsonl", () => {
   test("a session without transcript gives typed uses; a session with a transcript is not added again", async () => {
     const store = seedClaude(home);
@@ -209,7 +262,7 @@ describe("claude history.jsonl", () => {
     const ledger = await open();
     await read(store, ledger);
     const gone = pick(ledger.events(...ALL_TIME)).filter((e) => e.sessionId === "s-gone");
-    expect(gone).toEqual(rows("claude", "clipwx", "s-gone", "proj-alpha", [["2026-11-20T08:00:00.000Z", "cmd", "abw-remote", "typed"]]));
+    expect(gone).toEqual(rows("claude", "clipwx", "s-gone", "proj-alpha", [["2026-11-20T08:00:00.000Z", "any", "abw-remote", "typed"]]));
     expect(pick(ledger.events(...ALL_TIME)).map((e) => e.name)).not.toContain("noise-history");
     await read(store, ledger);
     expect(pick(ledger.events(...ALL_TIME)).filter((e) => e.sessionId === "s-gone").length).toBe(1);
@@ -295,7 +348,7 @@ describe("grok records have no timestamp", () => {
     touch(file, at(50));
     await read(store, ledger);
     const events = pick(ledger.events(...ALL_TIME));
-    expect(events.length).toBe(4);
+    expect(events.length).toBe(6);
     expect([...new Set(events.map((e) => e.ts))]).toEqual([GROK_CREATED]);
     ledger.close();
   });

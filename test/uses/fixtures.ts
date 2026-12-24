@@ -14,7 +14,9 @@
  *   normalizeName(raw: string): { kind: RefKind; name: string } | null
  *   Ref order inside one result is free. One tool call / one hook block gives one ref per item.
  *   Path argument keys: file_path (claude, zcode, grok write), Path (agy), path (hermes, pi), filePath (opencode),
- *   target_file (grok read_file).
+ *   target_file (grok read_file), AbsolutePath / Path (view_file), paths[] (read_multiple_files).
+ *   A1.3: `<command-name>x` and a leading `/x` give kind `any` (`pi:x` stays `cmd`).
+ *   skill_manage{name} -> kind `skill`, how `edit`.
  *
  * src/uses/jsonl.ts  (sync)
  *   export interface FileState { size: number; offset: number; head: string; tail: string;

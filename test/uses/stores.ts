@@ -349,6 +349,7 @@ export function seedOpencode(home: string): StoreRef {
     { role: "assistant", ts: at(2), parts: [toolPart("bash", { command: `tail -20 ${cmdPath("abw-remote")}` })] },
     { role: "assistant", ts: at(3), parts: [textPart(`${bait} ${skillPath("noise-said")}`)] },
     { role: "assistant", ts: at(4), parts: [toolPart("grep", { pattern: bait, path: skillPath("noise-grep") }, markerBlock("noise-out", cmdPath("noise-out")))] },
+    { role: "assistant", ts: at(5), parts: [toolPart("skill", { name: "nomad" })] },
   ]);
   return { agent: "opencode", alias: "main", root };
 }
@@ -422,6 +423,9 @@ export function seedGrok(home: string): StoreRef {
     grokCall("read_file", { target_file: skillPath("abw") }),
     grokCall("run_terminal_command", { command: `cat ${cmdPath("abw-remote")}`, description: "read" }),
     { type: "tool_result", tool_call_id: "x", content: markerBlock("noise-output", cmdPath("noise-output")) },
+    grokCall("use_tool", { tool_name: "cmd-pallet__cmd_get", tool_input: { name: "escalate-context" } }),
+    grokCall("use_tool", { tool_name: "cmd-pallet__cmd_list", tool_input: { filter: "noise-list" } }),
+    grokCall("search_replace", { file_path: skillPath("edited-one"), old_string: `cat ${skillPath("noise-content")}`, new_string: "x" }),
     { type: "assistant", content: `${bait} ${skillPath("noise-said")}` },
   ]);
   touch(file, at(40));

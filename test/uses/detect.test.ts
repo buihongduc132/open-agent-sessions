@@ -93,6 +93,47 @@ describe("called by name (D1)", () => {
   });
 });
 
+describe("A1.1 grok use_tool and search_replace", () => {
+  test("use_tool{tool_name, tool_input} is unwrapped", async () => {
+    const wrap = (tool_name: string, tool_input: Record<string, unknown>) => tool("use_tool", { tool_name, tool_input });
+    expect(await wrap("cmd-pallet__cmd_get", { name: "abw-remote" })).toEqual([ref("any", "abw-remote", "called")]);
+    expect(await wrap("cmd-pallet__cmd_palette", { subaction: "run", name: "abw-remote" })).toEqual([ref("any", "abw-remote", "called")]);
+    expect(await wrap("cmd-pallet__cmd_list", { filter: "abw-remote" })).toEqual([]);
+    expect(await wrap("cmd-pallet__cmd_palette", { subaction: "list", query: "abw-remote" })).toEqual([]);
+  });
+  test("search_replace -> edit, path argument only", async () => {
+    const input = { file_path: skillPath("abw"), old_string: `cat ${skillPath("noise")}`, new_string: "x" };
+    expect(await tool("search_replace", input)).toEqual([ref("skill", "abw", "edit")]);
+  });
+});
+
+describe("A1.2 opencode skill tool", () => {
+  test("skill{name} is a by-name call", async () => {
+    expect(await tool("skill", { name: "debugging" })).toEqual([ref("any", "debugging", "called")]);
+  });
+});
+
+describe("skill_manage, view_file, read_multiple_files", () => {
+  test("skill_manage by name -> edit of that skill", async () => {
+    for (const action of ["create", "patch", "edit", "delete"]) {
+      expect(await tool("skill_manage", { action, name: "abw" })).toEqual([ref("skill", "abw", "edit")]);
+    }
+  });
+  test("view_file -> read", async () => {
+    expect(await tool("view_file", { AbsolutePath: skillPath("abw"), StartLine: 1, EndLine: 80 })).toEqual([read("abw")]);
+    expect(await tool("view_file", { Path: cmdPath("abw-remote") })).toEqual([read("abw-remote", "cmd")]);
+  });
+  test("read_multiple_files -> one read per path; other files are no use", async () => {
+    const paths = [skillPath("abw"), cmdPath("spb-plan"), "/tmp/notes.md"];
+    expect(await tool("read_multiple_files", { paths })).toEqual(sortRefs([read("abw"), read("spb-plan", "cmd")]));
+  });
+  test("read_multiple_files with 11 items -> all scan", async () => {
+    const names = Array.from({ length: 11 }, (_, i) => `s${String(i).padStart(2, "0")}`);
+    const got = await tool("read_multiple_files", { paths: names.map((n) => skillPath(n)) });
+    expect(got).toEqual(names.map((n) => ref("skill", n, "scan")));
+  });
+});
+
 describe("file tools (D2)", () => {
   test("cmd files: pi prompts, cli-agent-cmd cmds/pi, codex prompts", async () => {
     for (const path of [`${PROMPTS}/spb-plan.md`, "/x/cli-agent-cmd/cmds/pi/spb-plan.md", `${HOME}/.codex/prompts/spb-plan.md`]) {
@@ -237,6 +278,21 @@ describe("shell (D3)", () => {
   });
 });
 
+describe("shell argv with a `bash -lc` wrapper (D3)", () => {
+  const P = cmdPath("spb-plan");
+  const argv = (script: string) => tool("shell", { command: ["bash", "-lc", script] });
+
+  test("the script after -lc is looked at", async () => {
+    expect(await argv(`cat ${P}`)).toEqual([read("spb-plan", "cmd")]);
+    expect(await argv(`cd /tmp && head -20 ${P}`)).toEqual([read("spb-plan", "cmd")]);
+    expect(await argv(`sed -i 's/a/b/' ${P}`)).toEqual([ref("cmd", "spb-plan", "edit")]);
+  });
+  test("a script that does not read the file gives nothing", async () => {
+    expect(await argv(`rg foo ${P}`)).toEqual([]);
+    expect(await argv(`ls ${P}`)).toEqual([]);
+  });
+});
+
 describe("codex exec JavaScript (D3)", () => {
   const P = skillPath("abw");
   const exec = (js: string) => tool("exec", js);
@@ -313,13 +369,15 @@ describe("hook marker (detectInjected)", () => {
 
 describe("typed text (D8)", () => {
   const forms: [string, UseRef][] = [
-    [slashCommand("spb-plan", "do it"), ref("cmd", "spb-plan", "typed", false)],
+    [slashCommand("spb-plan", "do it"), ref("any", "spb-plan", "typed", false)],
     ["please :cmd-pallet-spb-plan: now", ref("cmd", "spb-plan", "typed", true)],
     ["use :cli-skill-abw: here", ref("skill", "abw", "typed", true)],
     ["run cmd-pallet/spb-plan on it", ref("cmd", "spb-plan", "typed", true)],
     ["load skill/abw first", ref("skill", "abw", "typed", true)],
-    ["/spb-plan do it", ref("cmd", "spb-plan", "typed", false)],
-    ["first line\n  /spb-plan do it", ref("cmd", "spb-plan", "typed", false)],
+    ["/spb-plan do it", ref("any", "spb-plan", "typed", false)],
+    ["first line\n  /spb-plan do it", ref("any", "spb-plan", "typed", false)],
+    ["/pi:spb-plan", ref("cmd", "spb-plan", "typed", false)],
+    ["<command-name>/abw</command-name>", ref("any", "abw", "typed", false)],
     ["/pi:help", ref("cmd", "help", "typed", false)],
     ["<command-name>/pi:help</command-name>", ref("cmd", "help", "typed", false)],
     [":cmd-pallet-wkf__cheering:", ref("cmd", "wkf__cheering", "typed", true)],
