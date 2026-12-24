@@ -33,6 +33,8 @@ import { parseExportFlags, exportHelpText } from "../src/cli/export-options";
 export { runDirExport, parseExportFlags, exportHelpText, type ExportOptions };
 import { runStats } from "../src/cli/stats";
 import { runUsage } from "../src/cli/usage";
+import { runSkills } from "../src/cli/skills";
+import { printUsageHelp } from "../src/cli/help-usage";
 import { runDashServe } from "../src/dash/serve";
 import { runSimilarCommand, type SimilarService } from "../src/cli/similar";
 
@@ -861,23 +863,7 @@ function showHelp() {
   console.log("    --with-snippet        list: add a short redacted snippet per row (used by sync)");
   console.log("    session similar <id>  Find similar sessions");
   console.log("");
-  console.log("  Usage stats:");
-  console.log("    stats                 Aggregate usage by axis (project|agent|model|host) and stat");
-  console.log("      --group-by AXES       Up to 2 axes, comma separated (default: agent)");
-  console.log("      --metric STATS        sessions,messages,tokens,duration,tools,mcp,skills");
-  console.log("      --where FILTER        axis=v1,v2;axis2=v3");
-  console.log("      --min LIMITS          stat=N;stat2=M (drop groups below N)");
-  console.log("      --format FORMAT       json (default), text or rows");
-  console.log("      --local-only          Skip remote hosts");
-  console.log("    usage                 Fleet tokens, API cost and quota windows by host|provider|model|project|ticket|topic");
-  console.log("      --since T / --until T ISO time or 30m|24h|7d before now (default: last 7d)");
-  console.log("      --group-by AXES       Up to 3 axes (default: project)");
-  console.log("      --format FORMAT       json (default), text or events (this machine's raw payload)");
-  console.log("      --local-only          Skip remote hosts");
-  console.log("      --board-snapshot F    Board snapshot for ticket/topic (default ~/.cache/oas/board-snapshot.json)");
-  console.log("      --quota-snapshot F    Quota-dashboard snapshot.json for 5h/7d windows");
-  console.log("    dash serve            Serve the usage dashboard (--port N, --host ADDR)");
-  console.log("");
+  printUsageHelp();
   console.log("  Utility:");
   console.log("    config                Inspect config");
   console.log("    onboard               Initialize bd (beads) for the project");
@@ -1238,6 +1224,14 @@ async function main() {
     const parsed = parseArgs(restArgs);
     if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
     process.exitCode = await runUsage(parsed.options);
+    return;
+  }
+
+  if (command === "skills") {
+    const parsed = parseArgs(restArgs);
+    if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
+    // skills takes no positional argument: report a stray word as an unknown option
+    process.exitCode = await runSkills(parsed.command ? { ...parsed.options, [parsed.command]: true } : parsed.options);
     return;
   }
 

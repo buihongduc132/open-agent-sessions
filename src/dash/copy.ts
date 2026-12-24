@@ -27,7 +27,7 @@ export const METRIC_LABELS: Record<Metric, string> = {
   duration: "Active time",
   tools: "Tool calls",
   mcp: "MCP calls",
-  skills: "Skill calls",
+  skills: "Cmd / skill loads",
 };
 
 function ago(from: Date, now: Date): string {

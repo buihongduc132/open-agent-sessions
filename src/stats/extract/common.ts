@@ -5,8 +5,9 @@ import { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { computeFingerprint } from "../../skill-usage/cache";
 import { splitJsonlLines } from "../../adapters/fs-utils";
+import { computeFingerprint } from "../../shared/fingerprint";
+import { detectToolUse } from "../../uses/detect";
 import { createRowCache, ROWCACHE_PARSER_VERSION, type RowCache } from "../rowcache";
 import type { AdapterSessionStats, TokenCounts } from "../types";
 
@@ -66,6 +67,11 @@ export function minMaxIso(times: string[]): { started: string | null; ended: str
     if (Date.parse(t) > Date.parse(max)) max = t;
   }
   return { started: min, ended: max };
+}
+
+/** Stats metric `skills`: the cmds and skills one tool call loads (called or read; names from detectToolUse). */
+export function bumpLoads(skills: Record<string, number>, tool: string, input: unknown): void {
+  for (const ref of detectToolUse(tool, input)) if (ref.how === "called" || ref.how === "read") bump(skills, ref.name);
 }
 
 export function bump(map: Record<string, number>, key: string, by = 1): void {

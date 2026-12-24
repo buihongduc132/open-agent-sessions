@@ -455,6 +455,23 @@ oas usage --local-only --format events      # this machine's raw payload, used b
 - **Reconcile:** per source, `raw = superseded + outOfWindow + undated + duplicates + rollupOutOfWindow + rollupUndated + kept` (events, tokens, measured USD). `reconcile.ok` also checks kept = sum of groups = totals; `complete` is false when a store failed or a host was offline (`failedSources`).
 - **No text:** events, the board snapshot and the claude cache (`~/.cache/oas/usage`, mode 0600) hold ids, timestamps, model names and numbers only.
 
+## Cmd and Skill Use
+
+`oas skills` reports which cmd-pallet commands and skills were used, by which session, harness and machine, and which were used rarely or never. It reads claude, codex, antigravity, hermes, zcode, pi, grok and opencode, across the hub and every `hosts:` peer.
+
+```bash
+oas skills --format text                          # last 45 days, all machines
+oas skills --since 7d --kind cmd --status never
+oas skills --local-only --format json > skills.json
+```
+
+- **Use:** a tool call that loads a cmd or skill (`called`), a read of its file (`read`), or its name typed by the user (`typed`). Tool output, system prompts, skill lists and sub-agent briefs do not count; a marker of the cmd-pallet inject hook counts as `typed`. Edits of the file, reads of more than 10 items in one call, and repeats within 60 s are left out and counted under `excluded`.
+- **Items:** cmds are `~/.pi/agent/prompts/*.md`; skills are in `~/.agents/skills` and `~/.pi/agent/skills`. A used name that is in no catalog is listed under `unlisted`.
+- **Status:** `used`, `rare`, `never`, `new` (added inside the window) or `undated` (no git history to date it, so never reported as `never`).
+- **How far back:** each harness keeps its own history. `sources[].oldest` is where proven evidence starts: for claude, which deletes old transcripts, the first day of the last run of transcript days without a hole of more than 7 days; for the others, the oldest record, or the file time of a file older than the window. `sources[].typedOldest` (claude) is the oldest prompt history entry: typed prompts go further back than tool calls.
+- **Ledger:** `~/.local/share/oas/uses.sqlite` (mode 0600) holds ids, timestamps, names and paths, no message text. It keeps uses after a harness deletes its transcripts. The first run reads all stores and takes minutes; later runs read only new data.
+- **Peers:** each peer is asked for at least the last 45 days, up to now, and the asked window is applied here. The last answer is kept in `~/.cache/oas/uses/<host>.json` and used when the peer does not answer (`hosts[].state` = `stale`, `savedAt` = where its records end). A kept answer that starts later than asked moves `oldest` to its own start.
+
 ## TUI Reference
 
 The TUI (`oas tui`) has four views: **List**, **Detail**, **Fork Tree**, **Timeline**.

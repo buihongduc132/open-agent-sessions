@@ -3,12 +3,11 @@
  */
 import { basename } from "node:path";
 import type { OtherAgentEntry } from "../../config/types";
-import { extractSkillReads } from "../../skill-usage/parser";
 import { activeDurationMs } from "../duration";
 import { resolveProject } from "../project";
 import { classifyTool } from "../tools";
 import type { AdapterSessionStats } from "../types";
-import { addTo, asNumber, asRecord, asString, bump, emptyTokens, minMaxIso, readJsonl, toIso, warn } from "./common";
+import { addTo, asNumber, asRecord, asString, bump, bumpLoads, emptyTokens, minMaxIso, readJsonl, toIso } from "./common";
 
 export function extractPiStats(filePath: string, entry: OtherAgentEntry): AdapterSessionStats {
   const records = readJsonl(filePath);
@@ -67,14 +66,9 @@ export function extractPiStats(filePath: string, entry: OtherAgentEntry): Adapte
         bump(tools, name);
         const cls = classifyTool(name);
         if (cls.kind === "mcp") bump(mcp, cls.server);
+        bumpLoads(skills, name, b.arguments);
       }
     }
-  }
-
-  try {
-    for (const match of extractSkillReads(filePath)) bump(skills, match.skill);
-  } catch (error) {
-    warn(`skills not read for ${filePath} (${(error as Error).message})`);
   }
 
   const { started, ended } = minMaxIso(times);

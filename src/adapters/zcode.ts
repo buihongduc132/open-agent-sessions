@@ -119,6 +119,10 @@ function validateSchema(db: Database, label: string): void {
  * entire registry (OT4). The error surfaces as `[zcode:alias] <message>`
  * on the first query; other adapters keep working.
  */
+export function defaultZcodeDbPath(home: string = homedir()): string {
+  return join(home, ".zcode", "cli", "db", "db.sqlite");
+}
+
 export function createZcodeAdapter(
   entry: ZcodeAgentEntry,
   options: ZcodeAdapterOptions = {}
@@ -150,7 +154,7 @@ function buildZcodeAdapter(
   } else {
     const resolvedPath = options.dbPath
       ? resolve(options.dbPath)
-      : join(homedir(), ".zcode", "cli", "db", "db.sqlite");
+      : defaultZcodeDbPath();
 
     if (!existsSync(resolvedPath)) {
       throw new Error(`${label} database not found: ${resolvedPath}`);

@@ -323,6 +323,12 @@ function buildPiAdapter(
   };
 }
 
+/** pi stores sessions under ~/.pi/agent/sessions; ~/.pi/sessions is the older layout. */
+export function defaultPiSessionsDir(home: string = homedir()): string {
+  const agentPath = join(home, ".pi", "agent", "sessions");
+  return safeStat(agentPath)?.isDirectory() ? agentPath : join(home, ".pi", "sessions");
+}
+
 function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): string {
   const rawPath = entry.path;
   if (rawPath !== undefined && typeof rawPath !== "string") {
@@ -334,9 +340,7 @@ function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): strin
 
   const configured = typeof rawPath === "string" ? rawPath : undefined;
   const home = options.homeDir ?? homedir();
-  // pi stores sessions under ~/.pi/agent/sessions; ~/.pi/sessions is the older layout.
-  const agentPath = join(home, ".pi", "agent", "sessions");
-  const defaultPath = options.defaultPath ?? (safeStat(agentPath)?.isDirectory() ? agentPath : join(home, ".pi", "sessions"));
+  const defaultPath = options.defaultPath ?? defaultPiSessionsDir(home);
   const resolved = resolvePath(configured ?? defaultPath, options.configDir);
 
   const stat = safeStat(resolved);

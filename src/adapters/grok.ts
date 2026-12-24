@@ -270,17 +270,18 @@ function buildGrokAdapter(
   };
 }
 
+/** `<grok home>/sessions`; grok home = `grokHome`, else `$GROK_HOME`, else `<home>/.grok`. */
+export function defaultGrokSessionsDir(grokHome?: string, home: string = homedir()): string {
+  const env = process.env.GROK_HOME;
+  return join(grokHome ?? (typeof env === "string" && env.trim().length > 0 ? env : join(home, ".grok")), "sessions");
+}
+
 function resolveGrokPath(entry: GrokAgentEntry, options: GrokAdapterOptions): string {
   const entryPath =
     typeof entry.path === "string" && entry.path.trim().length > 0
       ? entry.path
       : undefined;
-  const grokHome =
-    options.homeDir ??
-    (typeof process.env.GROK_HOME === "string" && process.env.GROK_HOME.trim().length > 0
-      ? process.env.GROK_HOME
-      : join(homedir(), ".grok"));
-  const raw = entryPath ?? options.sessionsDir ?? options.defaultPath ?? join(grokHome, "sessions");
+  const raw = entryPath ?? options.sessionsDir ?? options.defaultPath ?? defaultGrokSessionsDir(options.homeDir);
   const resolved = resolvePath(raw);
   const stat = safeStat(resolved);
   if (!stat) {

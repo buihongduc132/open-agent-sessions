@@ -73,7 +73,7 @@ export function providerFromModel(model: string | null): string | null {
 }
 
 /** conversation_id -> basename of its first workspace URI. Missing / bad DB -> empty map. */
-function agyProjects(root: string): Map<string, string> {
+export function agyProjects(root: string): Map<string, string> {
   const out = new Map<string, string>();
   const path = join(root, "conversation_summaries.db");
   if (!existsSync(path)) return out;
