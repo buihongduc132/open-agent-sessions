@@ -302,3 +302,22 @@ Comparison of (harness, session, item) for 2026-11-09 … 2026-12-24, `oas` at `
 - A2.7 `BUILTIN_SLASH` also holds `goal` and `loop`. `USES_RULES_VERSION` → `uses-2`.
 - A2.8 test only: a file with the same size and mtime is not opened again (`4ea87ea`).
 - RED by agent A, GREEN by agent B, then the same comparison again: every remaining difference must be in W or K1-K4, else this step repeats.
+
+## Task 6 result (main4, `9baa996`, window 2026-11-09T00:00Z … 2026-12-24T12:00Z)
+Both 6,045 (was 5,187); only counter 67; only `oas` 122. No item with status `never` has a use in the counter.
+
+| remaining difference | pairs | cause |
+|---|---|---|
+| only counter | 40 | K3: the session edited the item (D6) |
+| only counter | 4 | D4: more than 10 items in one call |
+| only counter | 12 | K4: codex helper function, template variable or remote command tool |
+| only counter | 4 | K4: relative path without a `cd` (session cwd is not used), `../../x.md` |
+| only counter | 2 | a copy in `pi-plugins/profile/prompts`, not a D2 folder |
+| only counter | 2 | a test run of `./bin/cmd-pallet.js`; an emoji inside quoted Slack history (D8) |
+| only counter / only `oas` | 3 / 4 | K5: fork copy counted once by both, owner session chosen differently |
+| only `oas` | 72 | K1 |
+| only `oas` | 11 | K2 |
+| only `oas` | 35 | K3 loose name in a quoted plan or relay text, former names, read + scan in one session |
+
+Item status differs for 40 of 718 items: 7 of them `used` or `rare` against one class lower or higher by D6, 11 `new` by D6, the rest one more use found by K1 or K2.
+
