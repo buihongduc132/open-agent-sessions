@@ -14,6 +14,7 @@
  */
 
 import { homedir } from "node:os";
+import { extractHermesUsageFromDb } from "../usage/extract";
 import { join, resolve } from "node:path";
 import { existsSync } from "node:fs";
 import type { Database } from "bun:sqlite";
@@ -145,6 +146,7 @@ function buildHermesAdapter(
   return {
     version: "1.0.0",
     getSessionStats: () => extractHermesStatsFromDb(db, entry),
+    getUsage: (window) => extractHermesUsageFromDb(db, { host: "", agent: entry.agent, alias: entry.alias, window }, label),
 
     listSessions: (): SessionSummary[] => {
       const rows = db

@@ -436,6 +436,25 @@ oas stats --local-only --format rows   # raw rows, used by remote pulls
 
 `oas dash serve` serves the dashboard on `127.0.0.1:8797` (`--port`, `--host`; `OAS_DASH_PORT` and `OAS_DASH_HOST` set the defaults). The API (`/api/stats`, `/healthz`) returns aggregates only. Deploy with `ops/deploy/oas-dash.sh` (pm2 app `oas-dash`, tailnet HTTPS port 18799).
 
+## Fleet Usage: Tokens, API Cost, Quota
+
+`oas usage` reports token use, API cost and quota windows for a time window, across the hub and every `hosts:` peer. Axes (max 3): `host`, `provider`, `model`, `project`, `ticket`, `topic`.
+
+```bash
+oas usage --since 24h --group-by host,provider --format text
+oas usage --since 2026-12-01 --until 2026-12-08 --group-by project,ticket   # JSON (default)
+oas usage --local-only --format events      # this machine's raw payload, used by remote pulls
+```
+
+- **Tokens:** `input` (non-cached), `output` (reasoning excluded), `cacheRead`, `cacheWrite`, `reasoning`, `totalOnly` (stores with only a total, e.g. codex threads without a rollout). `total` = their sum.
+- **Granularity:** claude, codex rollouts, opencode and pi give one event per request. hermes, codex threads without a rollout and other agents give one event per session (timestamp = session end); the text table marks such totals with `~`.
+- **Cost:** `measured` = cost the agent itself reported (opencode, pi, hermes). `estimated` = API list price from the vendored LiteLLM table (`src/usage/vendor/`). They are never summed. Tokens with no rate are `unpriced` and listed under `missingRates` (provider, model, missing key).
+- **Dedup:** one copy per request id (mirrored sessions, retries, resumed copies) and per session for session-level rows; a session-level copy is dropped when the same session has request-level records on any host.
+- **Ticket / topic:** session → Slack thread from the local app ledgers (`~/.local/state/app-*/ledger.sqlite3`); thread → ticket number and `topic:*` tag from the board snapshot (`~/.cache/oas/board-snapshot.json`, written by `scripts/usage/pull-board.ts`, cron via `ops/deploy/oas-board-schedule.sh`). No link = `unattributed`, never dropped.
+- **Quota:** 5h / 7d windows, left %, reset time and capture time come from the quota-dashboard snapshot (`--quota-snapshot`, default `~/Documents/Projects/bhd/agent-quota-dashboard/data/snapshot.json`). Hosts without one are listed under `quota.unavailableHosts`.
+- **Reconcile:** per source, `raw = superseded + outOfWindow + undated + duplicates + rollupOutOfWindow + rollupUndated + kept` (events, tokens, measured USD). `reconcile.ok` also checks kept = sum of groups = totals; `complete` is false when a store failed or a host was offline (`failedSources`).
+- **No text:** events, the board snapshot and the claude cache (`~/.cache/oas/usage`, mode 0600) hold ids, timestamps, model names and numbers only.
+
 ## TUI Reference
 
 The TUI (`oas tui`) has four views: **List**, **Detail**, **Fork Tree**, **Timeline**.

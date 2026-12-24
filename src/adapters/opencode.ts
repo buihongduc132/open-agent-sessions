@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { extractOpencodeUsageFromDb } from "../usage/extract";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -186,6 +187,7 @@ function createDbAdapter(
   return {
     version: "1.0.0", // TODO: Replace with actual version from package.json or similar
     getSessionStats: () => extractOpencodeStatsFromDb(db, entry),
+    getUsage: (window) => extractOpencodeUsageFromDb(db, { host: "", agent: entry.agent, alias: entry.alias, window }, label),
     listSessions: () => listSessionsFromDb(db, entry, cwd, label),
     listSessionsByTimeRange: (options: TimeRangeOptions) =>
       listSessionsByTimeRangeFromDb(db, entry, cwd, options, label),

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { extractGeminiUsage } from "../usage/extract";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createLabel } from "./label";
@@ -81,6 +82,8 @@ function buildGeminiAdapter(
 
   return {
     version: "1.0.0",
+    getUsage: (window) =>
+      extractGeminiUsage(resolveGeminiPath(entry, options), { host: "", agent: entry.agent, alias: entry.alias, window }),
     listSessions: () => {
       const label = createLabel(entry);
       try {

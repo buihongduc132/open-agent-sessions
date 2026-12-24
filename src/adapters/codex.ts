@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
+import { extractCodexUsage } from "../usage/extract";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Database } from "bun:sqlite";
 import { createLabel } from "./label";
 import { createBrokenAdapter } from "./broken";
@@ -73,6 +74,18 @@ function buildCodexAdapter(
       try {
         const rootPath = resolveCodexPath(entry, options);
         return rootPath.endsWith(".sqlite") ? extractCodexStats(rootPath, entry) : [];
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
+      }
+    },
+    getUsage: (window) => {
+      const label = createLabel(entry);
+      try {
+        const rootPath = resolveCodexPath(entry, options);
+        const dbPath = rootPath.endsWith(".sqlite") ? rootPath : codexStateDb(rootPath);
+        if (!dbPath) throw new Error(`usage needs the codex threads DB (state_*.sqlite) next to ${rootPath}`);
+        return extractCodexUsage(dbPath, { host: "", agent: entry.agent, alias: entry.alias, window });
       } catch (error) {
         const message = errorMessage(error);
         throw new Error(message.includes(label) ? message : `${label} ${message}`);
@@ -963,4 +976,18 @@ function parseCodexSessionForClone(
     updated_at: maxTimestamp,
     messages,
   };
+}
+
+/** Newest `state_<n>.sqlite` in the codex home that holds a JSONL `sessions` dir (usage needs the threads table). */
+function codexStateDb(sessionsPath: string): string | null {
+  const home = dirname(sessionsPath.replace(/\/+$/, ""));
+  try {
+    const found = readdirSync(home)
+      .map((f) => /^state_(\d+)\.sqlite$/.exec(f))
+      .filter((m): m is RegExpExecArray => m !== null)
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
+    return found.length ? join(home, found[0][0]) : null;
+  } catch {
+    return null;
+  }
 }

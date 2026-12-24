@@ -5,6 +5,7 @@ import { createBrokenAdapter } from "./broken";
 import { OtherAgentEntry } from "../config/types";
 import { adapterRowCache, statsWithCache } from "../stats/extract/common";
 import { extractPiStats } from "../stats/extract/pi";
+import { extractPiUsage } from "../usage/extract";
 import { openPiDigests, type PiDigests } from "./pi-digest";
 import {
   Adapter,
@@ -147,6 +148,16 @@ function buildPiAdapter(
         const files = collectSessionDirs(rootPath).flatMap((dirPath) => collectJsonlFiles(dirPath));
         const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
         return statsWithCache(files, (f) => extractPiStats(f, entry), cache);
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
+      }
+    },
+    getUsage: (window) => {
+      const label = createLabel(entry);
+      try {
+        const files = collectSessionDirs(resolvePiPath(entry, options)).flatMap((dirPath) => collectJsonlFiles(dirPath));
+        return extractPiUsage(files, { host: "", agent: entry.agent, alias: entry.alias, window });
       } catch (error) {
         const message = errorMessage(error);
         throw new Error(message.includes(label) ? message : `${label} ${message}`);
@@ -323,7 +334,9 @@ function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): strin
 
   const configured = typeof rawPath === "string" ? rawPath : undefined;
   const home = options.homeDir ?? homedir();
-  const defaultPath = options.defaultPath ?? join(home, ".pi", "sessions");
+  // pi stores sessions under ~/.pi/agent/sessions; ~/.pi/sessions is the older layout.
+  const agentPath = join(home, ".pi", "agent", "sessions");
+  const defaultPath = options.defaultPath ?? (safeStat(agentPath)?.isDirectory() ? agentPath : join(home, ".pi", "sessions"));
   const resolved = resolvePath(configured ?? defaultPath, options.configDir);
 
   const stat = safeStat(resolved);

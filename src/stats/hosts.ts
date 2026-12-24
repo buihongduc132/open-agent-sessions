@@ -30,7 +30,8 @@ function shellQuote(arg: string): string {
   return `'${arg.replace(/'/g, `'\\''`)}'`;
 }
 
-async function defaultRunRemote(host: HostEntry, args: string[]): Promise<RemoteStatsRun> {
+/** Shared ssh runner of `oas stats` and `oas usage` pulls. */
+export async function defaultRunRemote(host: HostEntry, args: string[]): Promise<RemoteStatsRun> {
   const remote = [shellQuote(host.oas), ...args.map(shellQuote)].join(" ");
   const proc = Bun.spawn(["ssh", ...SSH_BASE_ARGS, host.ssh, remote], {
     stdin: "ignore",

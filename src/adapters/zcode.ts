@@ -23,6 +23,7 @@
  */
 
 import { homedir } from "node:os";
+import { extractZcodeUsageFromDb } from "../usage/extract";
 import { createBrokenAdapter } from "./broken";
 import { join, resolve } from "node:path";
 import { existsSync } from "node:fs";
@@ -164,6 +165,7 @@ function buildZcodeAdapter(
   return {
     version: "1.0.0",
     getSessionStats: () => extractZcodeStatsFromDb(db, entry),
+    getUsage: (window) => extractZcodeUsageFromDb(db, { host: "", agent: entry.agent, alias: entry.alias, window }, label),
 
     listSessions: (): SessionSummary[] => {
       const rows = db

@@ -1,6 +1,7 @@
 import { AgentEntry, AgentKind } from "../config/types";
 import type { SimilarSessionResult } from "../similarity/search";
 import type { AdapterSessionStats } from "../stats/types";
+import type { SourceTotal, UsageEvent } from "../usage/types";
 
 export type SessionStorageKind = "db" | "jsonl" | "other";
 
@@ -144,9 +145,17 @@ export interface Adapter {
   findSimilarSessions?(sessionId: string, topK?: number): Promise<SimilarSessionResult[]>;
   /** oas-dashboard: optional metadata-only stats rows (no title, no text). Absent = agent reports no stats. */
   getSessionStats?(): AdapterSessionStats[];
+  /** oas usage: optional per-request usage events + source accounting for a window (metadata only). */
+  getUsage?(window: { since: string; until: string }): AdapterUsageResult;
 
   /** Release resources (e.g. close SQLite handles). No-op if resources are injected. */
   destroy?(): void;
+}
+
+export interface AdapterUsageResult {
+  events: UsageEvent[];
+  source: SourceTotal;
+  requestSessions: string[];
 }
 
 export type AdapterFactory = (entry: AgentEntry) => Adapter;
@@ -179,6 +188,8 @@ export interface AdapterHandle {
   findSimilarSessions?(sessionId: string, topK?: number): Promise<SimilarSessionResult[]>;
   /** oas-dashboard: optional metadata-only stats rows (no title, no text). Absent = agent reports no stats. */
   getSessionStats?(): AdapterSessionStats[];
+  /** oas usage: optional per-request usage events + source accounting for a window (metadata only). */
+  getUsage?(window: { since: string; until: string }): AdapterUsageResult;
 }
 
 export interface AdapterRegistry {
