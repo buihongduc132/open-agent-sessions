@@ -79,9 +79,11 @@ export interface CatalogEntry {
 
 /**
  * used  = 3 or more sessions · rare = 1 or 2 sessions
- * never = 0 sessions and added before the window (or addedAt unknown) · new = 0 sessions, added inside the window
+ * never = 0 sessions, added before the window · new = 0 sessions, added inside the window
+ * undated = 0 sessions and addedAt unknown (never reported as "never used")
  */
-export type ItemStatus = "used" | "rare" | "never" | "new";
+export type ItemStatus = "used" | "rare" | "never" | "new" | "undated";
+export const ITEM_STATUSES: readonly ItemStatus[] = ["used", "rare", "never", "new", "undated"];
 export const RARE_MAX_SESSIONS = 2;
 
 export interface ReportItem extends CatalogEntry {
