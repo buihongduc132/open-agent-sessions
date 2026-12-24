@@ -267,6 +267,10 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V plan rev 5 (`55b0ac8`): APPROVE (agent abf6a1af7b8686afe): "APPROVE: plan rev 5 (`55b0ac8`) is good to build." It covers the two lines added after it (kind of typed forms; built-ins checked before `pi:`).
 - @V Amendment A1 (`020044c`): APPROVE (agent abf6a1af7b8686afe).
 - @V Amendment A2 (`157be54`): REJECT, A2.6 only (agent abf6a1af7b8686afe) → A2.6 by uuid for claude only; its 3 non-blocking points are in A2.3, A2.6b and K4.
+- @V Amendment A2 rev 2 (`227b834`): APPROVE (agent abf6a1af7b8686afe); its 3 wording points are applied in `c246005`.
+- @V work, page (`1333fc5`): APPROVE (agent a8d90055afa8ac1e6), 6 non-blocking → A3.5-A3.10.
+- @V work, reader (`7f88e9a`): REJECT (agent af317e7b0a483b8b0; B1 evidence date, B2 narrow cache) → A3.1-A3.4.
+- @V Amendment A3 (`426d31f`): REJECT (same agent; C1 old transcript group, C2 stored dates, C3 cache window) → A3 rev 2: A3.1, A3.1c, A3.2; its 2 non-blocking points → A3.5, A3.2b.
 
 ## Amendment A1 (gaps found while writing RED `babe196`; all protect [U3])
 - A1.1 grok `use_tool{tool_name, tool_input}` is unwrapped like the other wrappers (D1); `search_replace` is a write tool (D2).
@@ -323,14 +327,17 @@ Item status differs for 40 of 718 items: 7 of them `used` or `rare` against one 
 
 ## Amendment A3 (result of @V on the work; all protect [U3] and [U4])
 Reader:
-- A3.1 [B1] `UseSource.oldest` = oldest transcript or DB record only. Claude `history.jsonl` (typed prompts only) does not feed it, and `ledger.oldest()` ignores events from a `history.jsonl`. New field `UseSource.typedOldest: string | null` = oldest history entry (claude only, else null). It is in the events payload and in the report; text output shows it as "typed prompts since …".
-- A3.2 [B2] (a) A pulled payload replaces the saved one only when its window is at least as long. (b) A saved payload whose `window.since` is later than the asked `since` is used, but each of its sources gets `oldest` = the later of its own `oldest` and that `window.since` (same for `typedOldest`).
+- A3.1 [B1, C1] `UseSource.oldest` = start of proven evidence. Claude `history.jsonl` (typed prompts only) never feeds it. For claude: the ledger keeps the days on which a store had a transcript (day of the first record and day of the mtime of every transcript file seen, opened or skipped, independent of the needles; table `days(agent, alias, day)`; days stay after the file is deleted). `oldest` = first day of the last run of such days in which no two neighbours are more than 7 days apart; null without a day. Other harnesses: unchanged (oldest record, no hole rule), because they do not delete transcripts.
+- A3.1b New field `UseSource.typedOldest: string | null` = oldest history entry (claude only, else null). It is in the events payload and in the report; text output shows it as "typed prompts since …".
+- A3.1c [C2] when the rules version of the ledger changes, the stored `oldest` dates are emptied and noted again in the same run (days stay). The ledger keeps its rules version in one row.
+- A3.2 [B2, C3] peers are always pulled with `--since` = the earlier of the asked `since` and now − 45 days and `--until` = now; the window filter is applied locally, also to a saved payload. Every good pull is saved. A saved payload whose `window.since` is later than the asked `since`: each of its sources gets `oldest` = the later of its own `oldest` and that `window.since` (same for `typedOldest`). `ReportHost.savedAt` of a stale host = `window.until` of the saved payload; the warning text says "its records end at …".
+- A3.2b A `read` of a cmd path whose name is only a skill in the catalog counts for the skill (agy generated copies); typed forms keep their rule.
 - A3.3 Room bot text (`You are X, a bot in the room "…" in OpenMausBot`) has no typed use: the whole room history is replayed in each message. Personal bots keep the rule of `sent()`.
 - A3.4 grok: `oldest` = oldest `created_at` of the `summary.json` files (else file mtime).
 - `USES_RULES_VERSION` → `uses-3`.
 
 Page (kit input + builder):
-- A3.5 evidence: one entry per harness and machine = the earliest `oldest` of its sources; sources without any record are left out and counted in one text ("54 stores hold no record"). New optional field `evidence[].note` ("typed prompts since 2026-07-24", from the earliest `typedOldest`). `gap` stays: `oldest` later than the window start. The label has no profile name.
+- A3.5 evidence: one entry per harness and machine = the earliest `oldest` of its sources; sources without any record are left out and counted in one text ("54 stores hold no record"). New optional field `evidence[].note` ("typed prompts since 2026-07-24", from the earliest `typedOldest`). `gap`: `oldest` later than the window start; for claude also when any of its profiles with records starts later than the window start, and the note then names the latest start. The label has no profile name.
 - A3.6 new optional top field `"others": [{"name": "bd", "count": 136}]` from `report.unlisted` (all names, most sessions first). The page shows one line: "123 other names were used but are not in this list (removed, private or built-in)" and opens the names with their session count.
 - A3.7 "Least used" with a harness or machine filter: an item without a use in the filter but with a use elsewhere goes to the group "Not used with this choice", never to Never used / New. Without a filter nothing changes.
 - A3.8 records carry `"profile": "<alias>"` (optional); the drawer shows it beside harness and machine. Rows stay one per item, session, day.
