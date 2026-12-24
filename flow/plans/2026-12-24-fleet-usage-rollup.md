@@ -134,3 +134,9 @@ Files:
 - A3.3 A broken profile DB (not SQLite / wrong schema) → its source in `failedSources`; other profiles still counted.
 - A3.4 A session present in the main DB and in a profile DB (mirror) is counted once (existing `hermes|sessionId` dedup); `duplicates` reflects it; reconcile ok.
 - RED for A3.1-A3.4 by a separate agent before GREEN.
+
+## Work signoff
+- @V work REJECT 4b53fce → A1; REJECT d3af2d8 (hermes profile DBs) → A3.
+- @V work APPROVE (agent a15e4973892f65e44): "APPROVE (HEAD `7bf7b82`) to merge PR #82." Merged cd78947.
+- @V live APPROVE (agent a15e4973892f65e44): "APPROVE (live deployment, `cd78947`)." Proof: 7d fleet run on main2, 3/3 hosts live, ok + complete, 38.49B tokens.
+- Stated limits: estimate is a lower bound (4.33B unpriced, mostly agy rows with no model); 46% tokens no ticket, 72% no topic; mirrored session host = tie-break; quota from main2 only; zero-token sessions unmarked; pad1 hand-made config (gemini disabled, in _STATE.md); 9 quota windows have no resetAt in the source snapshot.
