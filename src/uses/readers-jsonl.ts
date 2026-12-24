@@ -102,6 +102,8 @@ export function scanStore(store: StoreRef, since: string, ledger: UseLedger, spe
           continue;
         }
         const prev = ledger.fileState(file);
+        // Unchanged: opening thousands of files to probe them is the cost of a later run.
+        if (prev && prev.size === st.size && prev.mtimeMs === st.mtimeMs) continue;
         const parser = spec.open(file, prev, mtime);
         const events: UseEvent[] = [];
         const next = readNewLines(
@@ -115,8 +117,9 @@ export function scanStore(store: StoreRef, since: string, ledger: UseLedger, spe
           spec.skip,
         );
         parser.finish?.(next);
+        next.mtimeMs = st.mtimeMs;
         if (!prev) note(firstTimestamp(file));
-        if (!prev || next.offset !== prev.offset || next.size !== prev.size || next.head !== prev.head) {
+        if (!prev || next.offset !== prev.offset || next.size !== prev.size || next.head !== prev.head || next.mtimeMs !== prev.mtimeMs) {
           ledger.commitFile(file, next, events);
         }
       } catch (error) {

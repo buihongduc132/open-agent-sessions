@@ -11,6 +11,8 @@ export interface FileState extends ResumePoint {
   cwd: string | null;
   /** Time given to records that have none (grok); the first value is kept. */
   ts?: string;
+  /** mtime when read; with the same size the file is not opened again. */
+  mtimeMs?: number;
 }
 
 const CHUNK = 4 * 1024 * 1024;

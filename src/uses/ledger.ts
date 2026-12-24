@@ -38,7 +38,7 @@ CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
 CREATE INDEX IF NOT EXISTS events_file ON events (file);
 CREATE TABLE IF NOT EXISTS files (
   path TEXT PRIMARY KEY, rules TEXT NOT NULL, size INTEGER NOT NULL, pos INTEGER NOT NULL,
-  head TEXT NOT NULL, tail TEXT NOT NULL, session_id TEXT, cwd TEXT, ts TEXT
+  head TEXT NOT NULL, tail TEXT NOT NULL, session_id TEXT, cwd TEXT, ts TEXT, mtime REAL
 );
 CREATE TABLE IF NOT EXISTS oldest (agent TEXT NOT NULL, alias TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (agent, alias));
 `;
@@ -92,8 +92,8 @@ export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
   };
   const stored = (file: string) => db.query<{ rules: string }, [string]>("SELECT rules FROM files WHERE path = ?").get(file);
   const saveState = (file: string, s: FileState) =>
-    db.run("INSERT OR REPLACE INTO files (path, rules, size, pos, head, tail, session_id, cwd, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [
-      file, USES_RULES_VERSION, s.size, s.offset, s.head, s.tail, s.sessionId, s.cwd, s.ts ?? null,
+    db.run("INSERT OR REPLACE INTO files (path, rules, size, pos, head, tail, session_id, cwd, ts, mtime) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      file, USES_RULES_VERSION, s.size, s.offset, s.head, s.tail, s.sessionId, s.cwd, s.ts ?? null, s.mtimeMs ?? null,
     ]);
   const write = (fn: () => void) => db.transaction(fn).immediate();
 
@@ -121,15 +121,17 @@ export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
     fileState(file) {
       const r = db
         .query<
-          { rules: string; size: number; pos: number; head: string; tail: string; session_id: string | null; cwd: string | null; ts: string | null },
+          { rules: string; size: number; pos: number; head: string; tail: string; session_id: string | null; cwd: string | null; ts: string | null; mtime: number | null },
           [string]
         >(
-          "SELECT rules, size, pos, head, tail, session_id, cwd, ts FROM files WHERE path = ?",
+          "SELECT rules, size, pos, head, tail, session_id, cwd, ts, mtime FROM files WHERE path = ?",
         )
         .get(file);
       if (!r || r.rules !== USES_RULES_VERSION) return null;
       const state: FileState = { size: r.size, offset: r.pos, head: r.head, tail: r.tail, sessionId: r.session_id, cwd: r.cwd };
-      return r.ts === null ? state : { ...state, ts: r.ts };
+      if (r.ts !== null) state.ts = r.ts;
+      if (r.mtime !== null) state.mtimeMs = r.mtime;
+      return state;
     },
     events(since, until) {
       return db
