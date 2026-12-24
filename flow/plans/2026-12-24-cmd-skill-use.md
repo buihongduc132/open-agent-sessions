@@ -275,6 +275,7 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V Amendment A4 (`ff67271`): REJECT (agent af317e7b0a483b8b0; F1 pi store on the network disk, F2 autofs) → A4 rev 2: A4.4, A4.1.
 - @V Amendment A4 rev 2 (`6a4be78`): APPROVE (same agent); its N1 (the mount check runs before any `stat` or `realpath` of a store path; a linked pi store is listed as failed, no fallback to another pi folder) is a RED case.
 - @V work, A4 (`40984c9`): APPROVE (agent af317e7b0a483b8b0): "APPROVE A4 as built (`40984c9`): no blocking finding." Known limit: the skill catalog is not guarded; the fleet pull (`--format events`) does not load it.
+- @V final, whole request [U1]-[U4] (agent af317e7b0a483b8b0): "APPROVE BN-141 [U1]-[U4] from the live state. No blocking finding." oas `d2aafef`, cli-agent-cmd `f1b2545`, 2026-12-24. Timer run 19:50:00-19:50:11 UTC, exit 0, 3 machines. The stale pad1 checkout of cli-agent-cmd was updated after it. Open: the pi history of bhd-main2 is on a network disk and not read.
 - @V work, page after A3 (`8b9a323`): APPROVE (agent a8d90055afa8ac1e6): "APPROVE `8b9a323` for merge (page and routing). No blocking finding."
 - @V work, reader after A3 (`2f42595`): APPROVE (agent af317e7b0a483b8b0): "APPROVE the reader at `2f42595`: no blocking finding." Known limits from it: a peer that is offline for longer than the window keeps its old evidence date (its warning still shows); the first run on a machine uses the default window.
 
