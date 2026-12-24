@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
 import { resolveProject } from "../stats/project";
-import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract";
+import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
 /** [id, ts, model, input, outputTokens, thinking, cacheRead, cacheWrite, cacheWrite1h] */
