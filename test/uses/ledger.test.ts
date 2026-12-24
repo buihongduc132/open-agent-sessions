@@ -90,16 +90,17 @@ describe("use ledger", () => {
     ledger.close();
   });
 
+  // A3.1: claude dates come from transcript days, so this rule is shown with another harness
   test("oldest: noteOldest keeps the smallest value per agent and alias", async () => {
     const ledger = await open();
-    expect(ledger.oldest("claude", "main")).toBeNull();
-    ledger.noteOldest("claude", "main", "2026-10-01T00:00:00.000Z");
-    ledger.noteOldest("claude", "main", "2026-09-01T00:00:00.000Z");
-    ledger.noteOldest("claude", "main", "2026-11-01T00:00:00.000Z");
-    expect(ledger.oldest("claude", "main")).toBe("2026-09-01T00:00:00.000Z");
-    expect(ledger.oldest("claude", "other")).toBeNull();
-    ledger.add([use({ ts: "2026-08-01T00:00:00.000Z" })]);
-    expect(ledger.oldest("claude", "main")).toBe("2026-08-01T00:00:00.000Z");
+    expect(ledger.oldest("codex", "main")).toBeNull();
+    ledger.noteOldest("codex", "main", "2026-10-01T00:00:00.000Z");
+    ledger.noteOldest("codex", "main", "2026-09-01T00:00:00.000Z");
+    ledger.noteOldest("codex", "main", "2026-11-01T00:00:00.000Z");
+    expect(ledger.oldest("codex", "main")).toBe("2026-09-01T00:00:00.000Z");
+    expect(ledger.oldest("codex", "other")).toBeNull();
+    ledger.add([use({ agent: "codex", ts: "2026-08-01T00:00:00.000Z" })]);
+    expect(ledger.oldest("codex", "main")).toBe("2026-08-01T00:00:00.000Z");
     ledger.close();
   });
 

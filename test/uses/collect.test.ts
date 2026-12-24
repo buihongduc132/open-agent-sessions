@@ -123,13 +123,13 @@ const remotePayload = (over: Partial<UseEvent> = {}): UsesPayload => ({
   host: "calls-itself-something-else",
   window: WINDOW,
   events: [use({ host: "calls-itself-something-else", agent: "pi", sessionId: "r1", ...over })],
-  sources: [{ host: "calls-itself-something-else", source: "pi:main", oldest: at(0), events: 1, failed: null }],
+  sources: [{ host: "calls-itself-something-else", source: "pi:main", oldest: at(0), typedOldest: null, events: 1, failed: null }],
   links: [["r1", "C9:9.9"]],
 });
 
 type Run = (h: HostEntry, args: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 const answers: Run = async () => ({ exitCode: 0, stdout: JSON.stringify(remotePayload()), stderr: "" });
-const fleet = async (config: Config, runRemote: Run) => (await load("uses/collect")).collectFleetUses(config, home, WINDOW, { runRemote });
+const fleet = async (config: Config, runRemote: Run) => (await load("uses/collect")).collectFleetUses(config, home, WINDOW, { runRemote, now: NOW });
 const saved = (name: string) => join(home, ".cache", "oas", "uses", `${name}.json`);
 const hostNames = (payloads: UsesPayload[]) => payloads.map((p) => p.host);
 
@@ -176,7 +176,7 @@ describe("collectFleetUses", () => {
       expect(hostNames(out.payloads)).toEqual(["bhd-main4", "bhd-main2"]);
       expect(out.payloads[1].events.map((e: UseEvent) => [e.host, e.sessionId])).toEqual([["bhd-main2", "r1"]]);
       expect(out.offline.map((o: { name: string }) => o.name)).toEqual(["bhd-main2"]);
-      expect(Number.isNaN(Date.parse(out.offline[0].savedAt))).toBe(false);
+      expect(out.offline[0].savedAt).toBe(WINDOW.until); // A3.2: window.until of the saved payload
 
       const { buildSkillsReport } = await load("uses/report");
       const report = buildSkillsReport({ ...out, catalog: [spbPlan], window: WINDOW, generatedAt: NOW.toISOString() });

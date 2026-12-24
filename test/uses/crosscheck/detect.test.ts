@@ -1,6 +1,6 @@
 /**
  * RED: plan Amendment A2, detection rules A2.1, A2.2, A2.4, A2.7 (result of the independent cross-check).
- * Modules: src/uses/{detect,types}.ts.
+ * Modules: src/uses/{detect,types}.ts. Also Amendment A3.3 (room bot text) and the rules version of A3.
  */
 import { describe, expect, test } from "bun:test";
 import { USES_RULES_VERSION, type UseHow, type UseRef } from "../../../src/uses/types";
@@ -160,8 +160,8 @@ describe("A2.4 ssh HOST COMMAND", () => {
 });
 
 describe("A2.7 rules version and built-ins", () => {
-  test("USES_RULES_VERSION is uses-2", () => {
-    expect(USES_RULES_VERSION as string).toBe("uses-2");
+  test("USES_RULES_VERSION is uses-3 (A3)", () => {
+    expect(USES_RULES_VERSION as string).toBe("uses-3");
   });
   test("typed /goal and /loop are built-ins", async () => {
     for (const text of ["/goal ship it", "/loop 5m /foo", slashCommand("goal"), slashCommand("loop")]) {
@@ -174,4 +174,29 @@ describe("A2.7 rules version and built-ins", () => {
     expect(await typed("/pi:loop")).toEqual([ref("cmd", "loop", "typed")]);
     expect(await typed(":cmd-pallet-goal:")).toEqual([ref("cmd", "goal", "typed", true)]);
   });
+});
+
+describe("A3.3 room bot text has no typed use; a personal bot keeps the sent() rule", () => {
+  const SENT = "Current time when this message was sent: Sunday 20 December 2026 at 10:00\n";
+  const ROOM = 'You are Nova, a bot in the room "Harbor" in OpenMausBot.\nRole: invented.\n';
+  const HISTORY = "Room history:\n[Orin] :cmd-pallet-spb-plan: go\n/escalate-context\n";
+
+  const room: [string, string][] = [
+    ["history, then the send time and a message", `${ROOM}${HISTORY}${SENT}:cmd-pallet-debugging: now`],
+    ["a leading /x after the send time", `${ROOM}${SENT}/debugging`],
+    ["<command-name> after the send time", `${ROOM}${SENT}<command-name>/debugging</command-name>`],
+    ["history only", `${ROOM}${HISTORY}`],
+  ];
+  for (const [name, text] of room) {
+    test(`room: ${name} -> nothing`, async () => {
+      expect(await typed(text)).toEqual([]);
+    });
+  }
+
+  for (const preamble of ["You are Nova, a bot in OpenMausBot.\nRole: invented.\n", "Context from OpenMausBot updated.\n"]) {
+    test(`personal bot (${preamble.slice(0, 16)}…): only the text after the send time counts`, async () => {
+      const text = `${preamble}/escalate-context\n${SENT}:cmd-pallet-spb-plan: go`;
+      expect(await typed(text)).toEqual([ref("cmd", "spb-plan", "typed", true)]);
+    });
+  }
 });

@@ -49,8 +49,10 @@ export interface UseSource {
   host: string;
   /** `<agent>:<alias>` */
   source: string;
-  /** Oldest record this host can prove (transcripts incl. skipped old files by mtime, prompt history, ledger). null = none. */
+  /** Start of proven evidence (A3.1): claude = first day of the last run of transcript days; else the oldest record. null = none. */
   oldest: string | null;
+  /** Oldest prompt history entry (claude only, else null). Typed prompts only, so it never feeds `oldest` (A3.1b). */
+  typedOldest: string | null;
   /** Events of this source in the window (all hows). */
   events: number;
   /** Non-null = store unreadable; events then come from the ledger only. */

@@ -20,7 +20,7 @@ function entry(kind: ItemKind, name: string, over: Partial<CatalogEntry> = {}): 
 }
 
 const source = (host: string, over: Partial<UseSource> = {}): UseSource => ({
-  host, source: "claude:main", oldest: "2026-11-28T00:00:00.000Z", events: 0, failed: null, ...over,
+  host, source: "claude:main", oldest: "2026-11-28T00:00:00.000Z", typedOldest: null, events: 0, failed: null, ...over,
 });
 
 function payload(events: UseEvent[], host = "bhd-main4", over: Partial<UsesPayload> = {}): UsesPayload {

@@ -28,7 +28,7 @@ const PAYLOAD: UsesPayload = {
   events: [
     { host: "bhd-main4", agent: "claude", alias: "main", sessionId: "s1", ts: at(0), project: "proj-alpha", kind: "cmd", name: "spb-plan", how: "typed", loose: false },
   ],
-  sources: [{ host: "bhd-main4", source: "claude:main", oldest: "2026-11-28T00:00:00.000Z", events: 1, failed: null }],
+  sources: [{ host: "bhd-main4", source: "claude:main", oldest: "2026-11-28T00:00:00.000Z", typedOldest: null, events: 1, failed: null }],
   links: [],
 };
 

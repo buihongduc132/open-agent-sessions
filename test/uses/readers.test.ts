@@ -269,27 +269,27 @@ describe("claude history.jsonl", () => {
     ledger.close();
   });
 
-  test("an old history entry is the oldest proof of the store", async () => {
+  test("an old history entry never moves the oldest date of the store (A3.1)", async () => {
     const store = seedClaude(home);
     writeJsonl(join(home, ".claude-clipwx", "history.jsonl"), [historyEntry("s-old", "2026-07-01T00:00:00.000Z", "/abw-remote")]);
     const ledger = await open();
-    expect((await read(store, ledger)).oldest).toBe("2026-07-01T00:00:00.000Z");
+    expect((await read(store, ledger)).oldest!.slice(0, 10)).toBe("2026-12-20");
     ledger.close();
   });
 });
 
 describe("file age and damage", () => {
-  test("a file older than since is not read but its mtime counts for oldest", async () => {
+  test("a file older than since is not read but its days count for oldest (A3.1)", async () => {
     const projects = join(home, ".claude", "projects");
     const old = writeJsonl(join(claudeProjectDir(projects), "s-old.jsonl"), [
-      claudeTool("s-old", "2026-09-30T23:00:00.000Z", "Skill", { skill: "noise-old-file" }),
+      claudeTool("s-old", "2026-12-13T23:00:00.000Z", "Skill", { skill: "noise-old-file" }),
     ]);
-    touch(old, "2026-10-01T00:00:00.000Z");
+    touch(old, "2026-12-14T00:00:00.000Z");
     const now = writeJsonl(join(claudeProjectDir(projects), "s-new.jsonl"), [claudeTool("s-new", at(0), "Skill", { skill: "abw" })]);
     touch(now, at(1));
     const ledger = await open();
-    const result = await read({ agent: "claude", alias: "main", root: projects }, ledger);
-    expect(result.oldest).toBe("2026-10-01T00:00:00.000Z");
+    const result = await read({ agent: "claude", alias: "main", root: projects }, ledger, "2026-12-15T00:00:00.000Z");
+    expect(result.oldest!.slice(0, 10)).toBe("2026-12-13");
     expect(ledger.events(...ALL_TIME).map((e: UseEvent) => e.name)).toEqual(["abw"]);
     ledger.close();
   });

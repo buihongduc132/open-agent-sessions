@@ -29,7 +29,9 @@
  *   openUseLedger(path?: string): UseLedger
  *   add(events: UseEvent[]): void · commitFile(path: string, state: FileState, events: UseEvent[]): void
  *   fileState(path: string): FileState | null · events(since: string, until: string): UseEvent[]  (inclusive)
- *   oldest(agent: string, alias: string): string | null   = min(noted values, stored event ts)
+ *   oldest(agent: string, alias: string): string | null   = min(noted values, stored event ts); not the claude rule
+ *   A3.1: UseSource.oldest of claude is a day; tests compare its first 10 characters only.
+ *   A3.1c: the one rules row of the ledger holds USES_RULES_VERSION as TEXT.
  *   noteOldest(agent: string, alias: string, iso: string): void   keeps the smallest value
  *   close(): void
  *   USES_RULES_VERSION is stored as TEXT somewhere in the sqlite file (the tests rewrite it to force a re-read).
@@ -59,7 +61,8 @@
  *
  * src/uses/collect.ts
  *   collectLocalUses(home: string, host: string, window, opts?): UsesPayload                       (sync)
- *   collectFleetUses(config: Config, home: string, window, opts?: { runRemote? }): Promise<{ payloads, offline }>
+ *   collectFleetUses(config: Config, home: string, window, opts?: { runRemote?; now?: Date }): Promise<{ payloads, offline }>
+ *   A3.2: now = the clock of the remote `--until` and of the 45-day floor (default new Date()).
  *   runRemote(host: HostEntry, args: string[]): Promise<{ exitCode, stdout, stderr }>
  *   Every path derives from `home`: ledger `<home>/.local/share/oas/uses.sqlite`, Slack links
  *   `<home>/.local/state/app-*\/ledger.sqlite3`, saved payloads `<home>/.cache/oas/uses/<host>.json`.
