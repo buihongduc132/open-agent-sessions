@@ -272,6 +272,8 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V work, reader (`7f88e9a`): REJECT (agent af317e7b0a483b8b0; B1 evidence date, B2 narrow cache) → A3.1-A3.4.
 - @V Amendment A3 (`426d31f`): REJECT (same agent; C1 old transcript group, C2 stored dates, C3 cache window) → A3 rev 2: A3.1, A3.1c, A3.2; its 2 non-blocking points → A3.5, A3.2b.
 - @V Amendment A3 rev 2 (`94168df`): APPROVE (same agent); its N2 and N3 are in A3.1c and A3.2, N4 is a RED case (hole of 7 days joins, 8 days cuts).
+- @V work, page after A3 (`8b9a323`): APPROVE (agent a8d90055afa8ac1e6): "APPROVE `8b9a323` for merge (page and routing). No blocking finding."
+- @V work, reader after A3 (`2f42595`): APPROVE (agent af317e7b0a483b8b0): "APPROVE the reader at `2f42595`: no blocking finding." Known limits from it: a peer that is offline for longer than the window keeps its old evidence date (its warning still shows); the first run on a machine uses the default window.
 
 ## Amendment A1 (gaps found while writing RED `babe196`; all protect [U3])
 - A1.1 grok `use_tool{tool_name, tool_input}` is unwrapped like the other wrappers (D1); `search_replace` is a write tool (D2).
