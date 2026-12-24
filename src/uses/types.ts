@@ -17,6 +17,8 @@ export type RefKind = ItemKind | "any";
 export type UseHow = "typed" | "called" | "read" | "edit" | "scan";
 export const USE_HOWS: readonly UseHow[] = ["typed", "called", "read"];
 export const SCAN_LIMIT = 10;
+/** Bump on every change of a detection rule: the ledger then reads every file again and replaces its events. */
+export const USES_RULES_VERSION = "uses-1";
 
 export interface UseRef {
   kind: RefKind;
@@ -45,7 +47,7 @@ export interface UseSource {
   host: string;
   /** `<agent>:<alias>` */
   source: string;
-  /** Oldest record this host can prove for this source (transcripts, prompt history or ledger). null = none. */
+  /** Oldest record this host can prove (transcripts incl. skipped old files by mtime, prompt history, ledger). null = none. */
   oldest: string | null;
   /** Events of this source in the window (all hows). */
   events: number;
@@ -112,10 +114,18 @@ export interface UseRow {
   last: string;
 }
 
+/** stale = the machine did not answer; its last good payload (savedAt) is used. offline = no payload at all. */
+export interface ReportHost {
+  name: string;
+  state: "live" | "stale" | "offline";
+  savedAt?: string;
+  error?: string;
+}
+
 export interface SkillsReport {
   window: { since: string; until: string };
   generatedAt: string;
-  hosts: { name: string; state: "live" | "offline"; error?: string }[];
+  hosts: ReportHost[];
   sources: UseSource[];
   /** Every catalog entry (after --kind), most sessions first, then name. */
   items: ReportItem[];

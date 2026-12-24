@@ -1,4 +1,6 @@
-# `oas skills` + usage heatmap — Implementation Plan (rev 3)
+# `oas skills` + usage heatmap Implementation Plan (rev 4)
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 - Method: `superpower-writing-plans` (spb family; Overrides 5, 13, 14) with the `_single-authority` gate.
 - Ask: Slack #bhd-notes thread `1798112018.298829` (BN-141, parent title "Skill cmd cleanup").
@@ -9,6 +11,15 @@
 **Architecture:** `oas skills` reads every session store on a machine, keeps each use in a small local ledger (transcripts are deleted after about 30 days), pulls the other machines over the existing ssh runner, and joins the uses with the catalog of cmds and skills. A generic illustrate kit turns that report into one self-contained heatmap page. A daily job refreshes ledger and page.
 
 **Tech Stack:** Bun + TypeScript + bun:sqlite (`oas`); Python 3 stdlib + vanilla JS (kit); cron; the shared probe server.
+
+**Spec:** `flow/intentions/2026-12-24-cmd-skill-use.md` (user words) + `src/uses/types.ts` (frozen shapes).
+
+## Global Constraints
+- Window default = the last 45 days [U3]. Days are UTC.
+- Metadata only: no prompt text, title or secret in ledger, report or page.
+- No new package dependency. One reader never stops the run: a bad store is a `failed` source.
+- A page or report never says "never used" when age or evidence is missing [U3].
+- Files under 1,000 lines; `bin/oas` ends below 1,379.
 
 ## User words (verbatim, 2026-12-24 18:36 ICT)
 - [U1] "use oas. Or update it to be able to read cmd pallet , skill use."
@@ -46,7 +57,7 @@
 | discover stores, pull fleet, parse window, read Slack links | `src/usage/collect.ts`, `src/usage/window.ts`, `src/usage/attribute.ts::readLedgerLinks`, `src/stats/hosts.ts::defaultRunRemote` | 1 | same (imported) | - |
 | count calls of the cmd-pallet CLI | `cmd-pallet/src/usage.ts` (per host-hour, no session) | 1 | same; it cannot answer [U4] | - |
 
-## Retire items
+## Retire items (binding rule `_single-authority` §1; serves [U1])
 - RT1: the stats extractors of claude and pi take names from `detectToolUse`; their own matching code is deleted. Meaning of the stats metric `skills` becomes "cmd and skill loads (called + read)": `ROWCACHE_PARSER_VERSION` → `stats-2`, dashboard label "Skill calls" → "Cmd / skill loads", CHANGELOG line. The grok empty record stays (no change). Check: `rg -n 'extractSkillReads|=== "Skill"' src/stats` empty; stats tests green.
 - RT2: delete `src/skill-usage/` (analyzer, fuzzy, inventory, parser, types, index, cache), `test/skill-usage/`, `scripts/skill-usage-heatmap.ts`. `computeFingerprint` moves unchanged to `src/shared/fingerprint.ts` with its tests. The fuzzy text-mention matcher goes too: it has no caller outside this library; the PR text says so. The AGENTS.md section "Skill Usage Analyzer" is replaced by 3 lines on `oas skills`. Check: `rg -l "skill-usage" src test scripts AGENTS.md` empty.
 
@@ -77,10 +88,12 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
 - (e) registration: member N+1 = 1 function + 1 `READERS` line + 1 `discoverStores` line.
 - `discoverStores` needs no oas config: claude, agy and hermes profile dirs come from the existing `discoverClaudeStores` / `discoverAntigravityStores` / `discoverHermesStores` (called with an empty agent list), the rest are the fixed paths of B5 (codex: every `~/.codex*/sessions`, alias = dir suffix or `main`). Default paths that an adapter already resolves (`resolvePiPath`, `resolveGrokPath`, the zcode / opencode DB default) are imported from it, exported when needed, not typed again.
 
-## Contract (types frozen in `src/uses/types.ts`)
+## Contract [U1][U3][U4] (types frozen in `src/uses/types.ts`)
 **detect.ts** (pure)
+- D0 names, `normalizeName`: trim, drop a leading `/`; `pi:<n>` → cmd; `cmd-pallet/<n>` → cmd; `skill/<n>` → skill; bare → `any`. After that: contains `_references`, `_script`, `/` or `:`, or starts with `_` → null. Example: `pi:spb-plan` → cmd `spb-plan`; `skill/abw` → skill `abw`; `pi:_references:plan:x` → null.
+- D0 markers, `detectInjected`: `<auto-injected-cmd-pallet-content: NAME>` where the next line is `<location> PATH (match: …)` → one typed ref per marker, NAME through `normalizeName`; kind = skill when PATH ends `SKILL.md`, else cmd. The later `<location> … (READ by …)` lines of the block and the closing `<…: NAME/>` tag are not uses.
 - `detectToolUse(toolName: string, input: unknown): UseRef[]` · `detectInjected(text): UseRef[]` · `detectTyped(text): UseRef[]` · `normalizeName(raw): { kind: RefKind; name: string } | null`.
-- D1 by name → called: `Skill{skill}`, `skill_view{name}`, any tool whose name ends `cmd_get{name}`, any that ends `cmd_palette{subaction: "read"|"run", name}`. `cmd_list`, `cmd_search`, `cmd_palette` list / help → nothing. `call_mcp_tool{ToolName, Arguments}` is unwrapped first (Arguments may be a JSON string).
+- D1 by name → called: `Skill{skill}`, `skill_view{name}`, any tool whose name ends `cmd_get{name}`, any that ends `cmd_palette{subaction: "read"|"run", name}`. `cmd_list`, `cmd_search`, `cmd_palette` list / help → nothing. `call_mcp_tool{ToolName, Arguments}` (agy) and `tool_call{name, arguments}` / `tool_call{calls[]}` (hermes) are unwrapped first (arguments and `calls` may be JSON strings).
 - D2 file paths: `(.pi/agent/prompts | cli-agent-cmd/cmds/pi | .codex/prompts)/<name>.md` (top level, name not starting with `_`) → cmd. `skills/` path that ends `/SKILL.md` → skill; name = first segment after `skills/`, skipping `active` and `disable`; under `/.hermes/`, or when that segment starts with `.` or is `synced`, = the dir that holds `SKILL.md`. Brace lists expand: `skills/{a,b}/SKILL.md`, `prompts/{a,b}.md`.
   - read tools: `Read`, `read`, `read_file`, `view_file`, `read_multiple_files` → read. Write tools: `Edit`, `Write`, `MultiEdit`, `NotebookEdit`, `edit`, `write`, `edit_file`, `write_file`, `patch`, `apply_patch`, `skill_manage`, `replace_file_content`, `multi_replace_file_content`, `write_to_file` → edit (path arguments and patch headers, not file content).
 - D3 shell tools: `Bash`, `bash`, `shell`, `exec_command`, `terminal`, `run_command`, `run_terminal_command`, `local_shell`, `Monitor`. The command text is taken from `command` / `cmd` / `CommandLine` (string or string array). Codex `exec`: every `tools.<name>({...})` call in the JavaScript is unwrapped, with `cmd` / `name` / `subaction` / `path` taken from double-quoted, single-quoted or template strings, then goes through D1-D3. When a `tools.exec_command` call has no literal `cmd:` string (shorthand `{cmd}`, arrays, helper variables), D3 runs on every string literal of that JavaScript.
@@ -91,19 +104,19 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
 - D5 same agent + session + item + how within 60 s = 1 use (hook marker + emoji of the same prompt; a store mirrored on 2 hosts). Counted in `excluded.duplicate`.
 - D6 `read` of an item in a session that also has `edit` of it → `excluded.maintenance`.
 - D7 only the B5 records are looked at. Tool output, system prompts, skill lists and sub-agent briefs never count.
-- D8 typed text: `<command-name>/x</command-name>`; `:cmd-pallet-x:` not wrapped in backticks. With `[current message` in the text only the part after it counts. Texts that start with `# AGENTS.md instructions`, `<environment_context`, `<user_instructions`, `<system-reminder` or `<task-notification` do not count.
+- D8 typed text, same forms as the inject hook (`vendor-omo helpers/common/cmd_pallet_inject/detect.py`, exact forms only, no phrases): `<command-name>/x</command-name>`, `:cmd-pallet-x:`, `:cli-skill-x:`, `cmd-pallet/x`, `skill/x`, a leading `/x` at line start. Not in fenced code, not wrapped in backticks. The block `[slack-context v1 … [end slack-context]` is removed; with `[current message` in the text only the part after it counts. Texts that start with `# AGENTS.md instructions`, `<environment_context`, `<user_instructions`, `<system-reminder` or `<task-notification` do not count.
 
-**ledger.ts** `openUseLedger(path?): UseLedger` — bun:sqlite, default `~/.local/share/oas/uses.sqlite`, dir 0700, file 0600, WAL, busy_timeout 10 s. `add(events)` = INSERT OR IGNORE on (agent, alias, session, ts, kind, name, how). `commitFile(path, state, events)` stores the read position and the events in ONE transaction. `fileState(path)` · `events(since, until)` · `oldest(agent, alias)` · `noteOldest(agent, alias, iso)` · `close()`.
+**ledger.ts** `openUseLedger(path?): UseLedger` — bun:sqlite, default `~/.local/share/oas/uses.sqlite`, dir 0700, file 0600, WAL, busy_timeout 10 s. `add(events)` = INSERT OR IGNORE on (agent, alias, session, ts, kind, name, how). `commitFile(path, state, events)` stores the read position and the events in ONE transaction. `fileState(path)` returns null when its rules version is not `USES_RULES_VERSION`; the file is then read from 0 and `commitFile` replaces all events of that file. Events keep their file path; events of a deleted transcript stay. DB stores: same rule per store, for sessions that still exist in the DB. `events(since, until)` · `oldest(agent, alias)` · `noteOldest(agent, alias, iso)` · `close()`.
 
 **jsonl.ts** `readNewLines(file, state, needles, onRecord): FileState` — state = `{ size, offset, head, tail, sessionId, cwd }` (head / tail = sha1 of the first 4096 bytes and of the 4096 bytes before offset; same rule as usage plan A1.3). Stops at the last full line; an unfinished last line waits for the next run. Head or tail differs → read from 0. Only lines that hold a needle are parsed; `api-request-blob` lines are skipped.
 
-**readers.ts** as Family design. Files with mtime before `since` are skipped. claude also reads `history.jsonl` next to each store (one per real path) for sessions without a transcript file: `display` → `detectTyped`, plus a leading `/name`. `oldest` = min of the oldest transcript record, history entry and ledger record.
+**readers.ts** as Family design. Files with mtime before `since` are not read, but their oldest mtime counts for `oldest`. Record without a timestamp (grok) → `created_at` of `summary.json` beside it, else file mtime; the first value is stored and reused. claude also reads `history.jsonl` next to each store (one per real path) for sessions without a transcript file: `display` → `detectTyped`, plus a leading `/name`. `oldest` = min of the oldest transcript record, history entry and ledger record.
 
 **catalog.ts** `loadCatalog(opts?: { home?: string }): CatalogEntry[]` — cmds = top-level `*.md` of `~/.pi/agent/prompts` not starting with `_`; skills = B7. Hermes profile skills, plugin skills and pi package skills are not in the catalog; their uses show under `unlisted`. Family = the `cmd-family/*.yml` that lists the cmd. `addedAt` + `formerNames` from one `git log -M --diff-filter=AR --name-status` per repo: earliest add of that name in any dir; rename pairs with a different name are followed back. History source of an item = the repo of its real path when that repo is not shallow; else the first non-shallow repo `~/Documents/Projects/bhd/<repo name of its origin URL>` with the same origin; else none → `addedAt: null` → status `undated`, never `never`.
 
-**report.ts** `buildSkillsReport({ payloads, offline, catalog, window, generatedAt, kind? }): SkillsReport` (pure). `any` → the kind that has the name; both → skill for called / read, cmd for typed; none → unlisted. A former name counts for the current item.
+**report.ts** `buildSkillsReport({ payloads, offline, catalog, window, generatedAt, kind? }): SkillsReport` (pure). `any` → the kind that has the name; both → skill for called / read, cmd for typed; none → unlisted. A former name counts for the current item. A name that is not in the catalog is tried like the inject hook does: without the suffix `-pi`, with `-context`, by slug (`_`, `.`, `__` = `-`), then by a unique slug suffix.
 
-**collect.ts** `collectLocalUses(home, host, window, opts?): UsesPayload` · `collectFleetUses(config, home, window, opts?): Promise<{ payloads, offline }>`, remote args `skills --local-only --format events --since X --until Y`.
+**collect.ts** `collectLocalUses(home, host, window, opts?): UsesPayload` · `collectFleetUses(config, home, window, opts?): Promise<{ payloads, offline }>`, remote args `skills --local-only --format events --since X --until Y`. Every good remote payload is saved to `~/.cache/oas/uses/<host>.json` (0600). A machine that does not answer → its saved payload is used, host state `stale` + savedAt; no saved payload → `offline`.
 
 **cli/skills.ts** `runSkills(argv, io?, deps?)`: `oas skills [--since 45d] [--until] [--kind cmd|skill] [--status never|rare|used|new|undated] [--format json|text|events] [--local-only]`. Unknown flag or value → exit 2 naming it. Text output ends with the oldest record per source and every offline machine.
 
@@ -120,7 +133,7 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
   "warnings": ["bhd-pad1 was offline: …"] }
 ```
 - K1 kit `cmds/pi/_script/illustrate-kits/usage_heatmap.py` (+ `usage_heatmap.example.json`): `--spec S --out O [--style-css C]`; no project words in it; spec text is escaped (`</script>` safe); unknown item id in a record → exit 2.
-- K2 `cmds/pi/_script/illustrate-usage/build.py`: `[--in report.json] [--since 45d] [--out DIR] [--oas PATH]`. Mapping SkillsReport → spec: item id `<kind>:<name>`; record per `rows[]`; `harness` = agent, `machine` = host; `link` = `https://dy-swarm.slack.com/archives/<channel>/p<ts without dot>` when `thread` is set; `gap` = source `oldest` later than window start; `warnings` = offline hosts + failed sources. Default oas = `~/.oas/bin/oas`, default out = `/data/apps/cmd-pallet/cmd-skill-usage/`. oas failure, invalid JSON or 0 rows → non-zero exit, old page kept; write = temp + rename.
+- K2 `cmds/pi/_script/illustrate-usage/build.py`: `[--in report.json] [--since 45d] [--out DIR] [--oas PATH]`. Mapping SkillsReport → spec: item id `<kind>:<name>`; record per `rows[]`; `harness` = agent, `machine` = host; `link` = `https://dy-swarm.slack.com/archives/<channel>/p<ts without dot>` when `thread` is set; `gap` = source `oldest` later than window start; `warnings` = stale and offline hosts + failed sources. Default oas = `~/.oas/bin/oas`, default out = `/data/apps/cmd-pallet/cmd-skill-usage/`. oas failure, invalid JSON or 0 rows → non-zero exit, old page kept; write = temp + rename.
 - K3 `cmds/pi/_script/illustrate-usage/schedule.sh [--remove]`: daily cron line `# illustrate-usage` with absolute python, script and oas paths, log in `~/.cache/oas/illustrate-usage.log`, flock.
 - K4 docs: route line in `illustrate-context.md`, kits README row, `kinds.md` row "Usage heatmap", `cmd-family/illustrate.yml` (keywords, refs), `_references/illustrate/intention.md` [U1]-[U4], `oas-use.md` rows for `oas skills`.
 
@@ -152,18 +165,64 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
 - Copy guard: test fails when the page holds "spec", "ledger", "payload", "JSON" or a file path in visible text.
 
 ## Tasks
-| # | who | files | command → expected |
-|---|---|---|---|
-| 1 RED | agent A | `test/uses/{detect,ledger,readers,catalog,report,collect,cli,stats-meaning}.test.ts` (catalog: shallow clone + full clone, shallow only → undated) | `bun test test/uses` → fails on missing modules only; commit |
-| 2 GREEN | agent B (not A) | oas file table | `bun test test/uses` 0 fail; `bun test` no new failure vs base; `bunx tsc --noEmit` clean; `wc -l bin/oas` < 1379 |
-| 3 RED | agent C | `test_usage_heatmap.py`, `test_build.py` | `python3 -m unittest` → fails on missing modules only; commit |
-| 4 GREEN | agent D (not C) | K1-K3 | `python3 -m unittest` 0 fail |
-| 5 docs | lead | K4 | the repo's own checks pass |
-| 6 cross-check | agent E, who writes its own counter from B5 and does not read `detect.ts` | main4 stores, fixed `--since` / `--until` | set of (item, session) compared; every difference listed with its cause; a cause that is a missed use = back to 1 |
-| 7 @V, PRs, merge, tests on main | lead | both repos | @V APPROVE quoted below |
-| 8 deploy | lead | see Deploy | sha + live run |
 
-## Deploy
+### Task 1: RED for the reader [U1][U3][U4]
+Agent A. **Files:** `test/uses/{detect,ledger,readers,catalog,report,collect,cli,stats-meaning}.test.ts`, `test/uses/fixtures.ts`. **Consumes:** the Contract above + `src/uses/types.ts`. Tests use temp dirs only.
+- [ ] Step 1: write the tests (name → assertion):
+  - detect [U1]: `pi:spb-plan Skill call` → `[{cmd, spb-plan, called}]`; `skill_view` → `any`; `agy call_mcp_tool cmd_get`; `hermes tool_call calls[] JSON string`; `cmd_palette list` → `[]`; codex `exec` with `cmd:"…"`, `cmd:'…'`, `` cmd:`…` ``, `{cmd}` shorthand each → read; `cat skills/{a,b}/SKILL.md` → 2 reads; `P=~/.pi/agent/prompts; cat $P/x.md`; `cd ~/.pi/agent/prompts && cat x.md`; `rg foo …/x.md`, `ls`, `git add` → `[]`; `sed -i` → edit; `skills/debugging/references/y/SKILL.md` → `debugging`; `prompts/_agent/verifier.md` → `[]`; 11 files in one call → all `scan`; 10 → all `read`.
+  - markers + typed [U1]: hook block with a second READ location → exactly 1 ref; `skill/abw` marker → skill; every D8 form; backticked, fenced, slack-context and AGENTS.md text → `[]`.
+  - ledger [U3]: add twice → 1 row; events stay after the transcript file is deleted; half-written last line is read once complete; appended file keeps `cwd`; changed head → read from 0; other rules version → old events of that file replaced; file mode 0600; 2 processes add at once → all rows.
+  - readers [U4]: one fixture per harness of B5 → exact `agent, alias, sessionId, ts, project, kind, name, how`; noise records per harness → 0 events; history entry of a session without transcript → typed, with transcript → not added; broken DB → `failed`, no throw; grok ts from `summary.json`; `oldest` from a skipped old file; `discoverStores` finds `.codex-omni-luna`.
+  - catalog [U3]: rename → `formerNames`; moved dir keeps first add date; shallow clone + full clone with the same origin → date of the full one; shallow only → null; `LEGACY` → legacy; pi-only skill listed.
+  - report [U3][U4]: 0 / 2 / 3 sessions → never / rare / used; added in the window → new; no date → undated; same-minute marker + emoji → 1 use + duplicate 1; read + edit → maintenance; mirrored session on 2 hosts → 1; former name and `-context` name resolve; `any` in both catalogs; unknown → unlisted; rows hold session, agent, host, thread, day.
+  - collect [U1]: remote args exact; remote error with saved payload → `stale`; without → `offline`; old oas text → same.
+  - cli [U1][U3]: default 45 days; `--status never`; unknown flag → exit 2 + the name; a prompt string and a secret of the fixture appear in no format.
+  - stats-meaning (RT1): as in the Test ledger.
+- [ ] Step 2: `bun test test/uses` → fails, each because a module or export does not exist (stats-meaning: wrong value).
+- [ ] Step 3: commit `test(uses): RED for oas skills`.
+
+### Task 2: GREEN for the reader [U1][U3][U4]
+Agent B (not A). **Files:** oas row of File structure. **Produces:** `oas skills` + `SkillsReport` JSON.
+- [ ] Step 1: `refactor:` commits first: `src/cli/help-usage.ts`, `src/shared/fingerprint.ts`.
+- [ ] Step 2: implement the Contract; no test edits (a wrong test goes back to agent A).
+- [ ] Step 3: RT1, RT2, docs (AGENTS.md, README, CHANGELOG).
+- [ ] Step 4: `bun test test/uses` → 0 fail; `bun test` → no failure that base c5cf638 does not have; `bunx tsc --noEmit` → no output; `wc -l bin/oas` → below 1379; RT checks.
+- [ ] Step 5: commit `feat(uses): oas skills`.
+
+### Task 3: RED for the page [U2][U3][U4]
+Agent C. **Files:** `cmds/pi/_script/illustrate-kits/test_usage_heatmap.py`, `cmds/pi/_script/illustrate-usage/test_build.py`. **Consumes:** page data format + `SkillsReport`.
+- [ ] Step 1: tests: kit writes 1 file with no external URL; `</script>` in a name is inert; unknown item id → exit 2; the embedded data round-trips; copy guard; labels of all statuses present; builder: mapping of item id, harness, machine, link, gap, warnings (stale + offline + failed); missing oas, bad JSON, 0 rows → non-zero and old page unchanged; `schedule.sh` twice → 1 cron line, `--remove` → 0, other lines kept (fake `crontab` on PATH).
+- [ ] Step 2: `python3 -m unittest discover -s <dir>` → fails because the modules do not exist. Step 3: commit.
+
+### Task 4: GREEN for the page [U2][U3][U4]
+Agent D (not C). **Files:** K1-K3.
+- [ ] Step 1: implement K1-K3 per UI plan. Step 2: same command → 0 fail. Step 3: screenshots of the example page at 1320 and 390 px, light and dark, are read and fixed. Step 4: commit.
+
+### Task 5: Route and docs [U2]
+Lead. **Files:** K4.
+- [ ] Step 1: edit K4 files. Step 2: the repo's own checks pass. Step 3: commit.
+
+### Task 6: Independent cross-check [U3]
+Agent E writes its own counter from B5 and does not read `src/uses`.
+- [ ] Step 1: main4 stores, one fixed `--since` / `--until`; compare the (item, session) sets.
+- [ ] Step 2: every difference listed with its cause. A missed or false use → test added in Task 1 style, fix, `USES_RULES_VERSION` bump, run again.
+
+### Task 7: Review, merge
+Lead. - [ ] @V on both branches → APPROVE quoted in Signoff → PRs → merge → tests on main.
+
+### Task 8: Deploy and live proof [U1][U2][U3][U4]
+Lead. - [ ] Deploy steps 1-6 → Acceptance A1-A6.
+
+## Cases
+- C1 normal [U2][U4]: Given `spb-plan` was used in 3 sessions, when I click its row, then I see 3 lines with harness, machine and session id.
+- C2 costly edge [U3]: Given a cmd was typed only on 2026-11-20 and its transcript is deleted, then it is "Used once or twice", not "Never used".
+- C3 negative [U3]: Given a skill was added 5 days ago and has no use, then it is "New", not "Never used".
+- C4 negative [U1]: Given a session only lists all skills in its system prompt, then no use is counted.
+
+## DoD
+Done = A1-A6 observed on the deployed page and CLI, C1-C4 shown on real items where one exists (else by test), RT1 + RT2 checks pass, @V APPROVE on the merged commits.
+
+## Deploy [U1][U2]
 1. `scripts/install.sh` into `~/.oas` on main4, main2, pad1 (usage plan Task 5a/5b lines) → `~/.oas/bin/oas --version` = origin/main sha. main4 shared checkout (`~/.local/bin/oas`): `git pull --ff-only`.
 2. main4 hosts block: `ops/deploy/oas-hosts-config.sh` with peers bhd-main2 + bhd-pad1.
 3. First run per machine by hand (`oas skills --local-only`), because the first read is long and the ssh limit is 300 s. Budget after that: under 60 s.
@@ -179,7 +238,7 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
 - A6 one run started by cron itself (not by hand) finishes with 3 machines live and a newer page time.
 - A5 two runs with the same fixed `--since` / `--until` give the same items and rows.
 
-## Failure modes
+## Failure modes (all protect [U3] or [U4])
 | failure | detected by | rescue | test |
 |---|---|---|---|
 | transcript deleted before the daily run | `oldest` per source | ledger + daily job | deleted-transcript test |
@@ -203,3 +262,4 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 ## Signoff
 - @V plan rev 1 (`e0b4890`): REJECT (agent a0f59a321b4c19f52, 11 blocking + 8 non-blocking) → rev 2 answers all 19.
 - @V plan rev 2 (`b87b3a1`): REJECT (same agent; 1 blocking: skill age from a shallow clone; N1-N6) → rev 3 fixes all 7.
+- @V plan rev 3 (`01fc2d7`): REJECT (agent abf6a1af7b8686afe; 3 blocking: name and marker rules, rules version, plan shape; 6 non-blocking) → rev 4 fixes 3 + 5. The 6th (RT1 and RT2 are visible changes): both follow the binding single-authority rule and are reported to the user.
