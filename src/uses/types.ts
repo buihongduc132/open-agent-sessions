@@ -34,6 +34,13 @@ export interface UseEvent extends UseRef {
   project: string | null;
 }
 
+/** One session store on this machine. root = directory or sqlite file, by agent. */
+export interface StoreRef {
+  agent: string;
+  alias: string;
+  root: string;
+}
+
 export interface UseSource {
   host: string;
   /** `<agent>:<alias>` */
@@ -63,8 +70,10 @@ export interface CatalogEntry {
   family: string | null;
   /** Description starts with "LEGACY". */
   legacy: boolean;
-  /** ISO date of the first commit that added the file; null = unknown. */
+  /** ISO date of the first commit that added the item (renames followed); null = unknown. */
   addedAt: string | null;
+  /** Earlier names from git renames that are no longer in the catalog; their uses count for this item. */
+  formerNames: string[];
   path: string;
 }
 
