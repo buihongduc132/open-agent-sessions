@@ -33,6 +33,7 @@ import { parseExportFlags, exportHelpText } from "../src/cli/export-options";
 export { runDirExport, parseExportFlags, exportHelpText, type ExportOptions };
 import { runStats } from "../src/cli/stats";
 import { runUsage } from "../src/cli/usage";
+import { runSkills } from "../src/cli/skills";
 import { printUsageHelp } from "../src/cli/help-usage";
 import { runDashServe } from "../src/dash/serve";
 import { runSimilarCommand, type SimilarService } from "../src/cli/similar";
@@ -1223,6 +1224,14 @@ async function main() {
     const parsed = parseArgs(restArgs);
     if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
     process.exitCode = await runUsage(parsed.options);
+    return;
+  }
+
+  if (command === "skills") {
+    const parsed = parseArgs(restArgs);
+    if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
+    // skills takes no positional argument: report a stray word as an unknown option
+    process.exitCode = await runSkills(parsed.command ? { ...parsed.options, [parsed.command]: true } : parsed.options);
     return;
   }
 

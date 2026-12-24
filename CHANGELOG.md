@@ -9,8 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `oas skills`: cmd-pallet command and skill uses by item, session, harness and machine, with least and never used items; `--since/--until/--kind/--status/--format json|text|events/--local-only`; local use ledger `~/.local/share/oas/uses.sqlite`. New modules under `src/uses/`.
 - Synced small index: `oas sync` pulls metadata + redacted snippet (max 500 chars) of every host into `~/.cache/oas/index/<host>.json`; `session list|search` read it with zero ssh (rows end `(synced <age> ago)`), `--fresh` keeps the live pull, `session list --with-snippet`, plain `session body lives on <host>, not synced` message, deploy installs the `hosts:` block and a `# oas-sync` cron line.
 - `oas export` turn-based file export (`--dir`): `--type split_turn|consolidate` (default split_turn, one file per turn), `--prefix` (default `YYYY-MM-DD`), relative turn bounds `--from-relative/--to-relative` (pandas model: `0` = current, `-1` = previous), absolute `--from/--to`, `--with-tools/--with-thinking/--with-*` part inclusion, `--dry-run` preview (first/last 200 chars + tool stats per turn, no disk writes), `--force` collision override, atomic writes, all-or-nothing preflight, alias-scan targeting, exit codes `2` (usage/conflicts) and `3` (dir-mode runtime errors). New modules: `src/core/turns.ts` (turn engine), `src/core/export-sink.ts` (atomic file sink seam), `src/cli/export-options.ts` (flag registry), `src/cli/export-dir.ts` (orchestration). Formatter hardening: YAML-safe frontmatter, dynamic fences, injection escaping, 64KB per-part cap (csf lossless).
+
+### Changed
+
+- The `skills` stat of claude and pi now counts cmd and skill loads (tool calls and reads of their files), with the same detection as `oas skills`. Before, claude counted only the `Skill` tool and pi counted `SKILL.md` reads, so the numbers are not comparable across the change. The dashboard label is `Cmd / skill loads`; the stats row cache is rebuilt (`stats-2`).
+
+### Removed
+
+- `src/skill-usage/` (analyzer library with its fuzzy text-mention matcher and JSON cache) and `scripts/skill-usage-heatmap.ts`. Use `oas skills`.
 
 ### Fixed
 

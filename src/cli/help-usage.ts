@@ -1,4 +1,4 @@
-/** `oas --help`: the "Usage stats" block (stats, usage, dash). */
+/** `oas --help`: the "Usage stats" block (stats, usage, skills, dash). */
 export function printUsageHelp(): void {
   console.log("  Usage stats:");
   console.log("    stats                 Aggregate usage by axis (project|agent|model|host) and stat");
@@ -15,6 +15,12 @@ export function printUsageHelp(): void {
   console.log("      --local-only          Skip remote hosts");
   console.log("      --board-snapshot F    Board snapshot for ticket/topic (default ~/.cache/oas/board-snapshot.json)");
   console.log("      --quota-snapshot F    Quota-dashboard snapshot.json for 5h/7d windows");
+  console.log("    skills                Cmd and skill uses by session, harness and machine; least / never used");
+  console.log("      --since T / --until T ISO time or 30m|24h|45d before now (default: last 45d)");
+  console.log("      --kind cmd|skill      One kind only");
+  console.log("      --status STATUS       never, rare, used, new or undated");
+  console.log("      --format FORMAT       json (default), text or events (this machine's raw payload)");
+  console.log("      --local-only          Skip remote hosts");
   console.log("    dash serve            Serve the usage dashboard (--port N, --host ADDR)");
   console.log("");
 }

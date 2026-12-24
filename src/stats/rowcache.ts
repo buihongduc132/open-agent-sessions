@@ -15,7 +15,7 @@ export interface RowCache<T = AdapterSessionStats> {
   flush(): Promise<void>;
 }
 
-export const ROWCACHE_PARSER_VERSION = "stats-1";
+export const ROWCACHE_PARSER_VERSION = "stats-2";
 
 const CACHE_FILE = "rows.json";
 

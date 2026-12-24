@@ -1,0 +1,133 @@
+/**
+ * Local + fleet collection for `oas skills`. Every store of the home is read into the ledger; remote hosts run
+ * `<oas> skills --local-only --format events` over the shared ssh runner; their last good payload is kept.
+ */
+import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { Config, HostEntry } from "../config/types";
+import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV } from "../core/hosts";
+import { resolveHostName } from "../stats/collect";
+import { defaultRunRemote, type RemoteStatsRun } from "../stats/hosts";
+import { defaultStateDir, readLedgerLinks } from "../usage/attribute";
+import { defaultUsesPath, openUseLedger } from "./ledger";
+import { discoverStores, READERS } from "./readers";
+import type { UseEvent, UseSource, UsesPayload } from "./types";
+import type { OfflineHost } from "./report";
+
+export interface UsesOpts {
+  runRemote?: (host: HostEntry, args: string[]) => Promise<RemoteStatsRun>;
+}
+
+type Window = { since: string; until: string };
+
+/** One payload for this machine: every store read, events of the window from the ledger. */
+export function collectLocalUses(home: string, host: string, window: Window, _opts: UsesOpts = {}): UsesPayload {
+  const ledger = openUseLedger(defaultUsesPath(home));
+  try {
+    const read = discoverStores(home).map((store) => {
+      let result: { oldest: string | null; failed: string | null };
+      try {
+        result = READERS[store.agent](store, window.since, ledger);
+      } catch (error) {
+        result = { oldest: null, failed: (error as Error).message.split("\n")[0] };
+      }
+      if (result.failed) process.stderr.write(`oas skills: ${store.agent}:${store.alias}: ${result.failed}\n`);
+      return { source: `${store.agent}:${store.alias}`, ...result };
+    });
+    const events: UseEvent[] = ledger.events(window.since, window.until).map((e) => ({ ...e, host }));
+    const counts = new Map<string, number>();
+    for (const e of events) counts.set(`${e.agent}:${e.alias}`, (counts.get(`${e.agent}:${e.alias}`) ?? 0) + 1);
+    const sources: UseSource[] = read.map((r) => ({
+      host,
+      source: r.source,
+      oldest: r.oldest,
+      events: counts.get(r.source) ?? 0,
+      failed: r.failed,
+    }));
+    const sessions = new Set(events.map((e) => e.sessionId));
+    const links = readLedgerLinks(defaultStateDir(home)).links.filter(([sid]) => sessions.has(sid));
+    return { host, window, events, sources, links };
+  } finally {
+    ledger.close();
+  }
+}
+
+function isPayload(v: unknown): v is UsesPayload {
+  const p = v as UsesPayload;
+  return !!p && typeof p === "object" && Array.isArray(p.events) && Array.isArray(p.sources) && Array.isArray(p.links);
+}
+
+/** Restamp every row with the configured host name (the remote may call itself something else). */
+function restamp(p: UsesPayload, name: string): UsesPayload {
+  return {
+    ...p,
+    host: name,
+    events: p.events.map((e) => ({ ...e, host: name })),
+    sources: p.sources.map((s) => ({ ...s, host: name })),
+  };
+}
+
+const savedPath = (home: string, name: string) => join(home, ".cache", "oas", "uses", `${encodeURIComponent(name)}.json`);
+
+function save(path: string, payload: UsesPayload): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, JSON.stringify({ savedAt: new Date().toISOString(), payload }), { mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, path);
+  } catch (error) {
+    process.stderr.write(`oas skills: ${path} not written (${(error as Error).message})\n`);
+  }
+}
+
+function load(path: string): { savedAt: string; payload: UsesPayload } | null {
+  try {
+    const saved = JSON.parse(readFileSync(path, "utf8"));
+    return typeof saved?.savedAt === "string" && isPayload(saved.payload) ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+async function pull(run: NonNullable<UsesOpts["runRemote"]>, host: HostEntry, args: string[]): Promise<UsesPayload | { error: string }> {
+  try {
+    const res = await run(host, args);
+    if (res.exitCode !== 0) return { error: (res.stderr.trim().split("\n")[0] || `exit ${res.exitCode}`).slice(0, 200) };
+    const parsed = JSON.parse(res.stdout);
+    return isPayload(parsed) ? restamp(parsed, host.name) : { error: "remote oas returned no uses payload" };
+  } catch (e) {
+    return { error: e instanceof SyntaxError ? "remote oas returned non-JSON output" : (e as Error).message || "remote pull failed" };
+  }
+}
+
+/** Local payload first, then every enabled remote in config order; a silent host -> saved payload or `offline`. */
+export async function collectFleetUses(
+  config: Config,
+  home: string,
+  window: Window,
+  opts: UsesOpts = {},
+): Promise<{ payloads: UsesPayload[]; offline: OfflineHost[] }> {
+  // The local read is synchronous: done before ssh starts, so no remote timeout can fire during it.
+  const payloads = [collectLocalUses(home, resolveHostName(config), window, opts)];
+  const offline: OfflineHost[] = [];
+  const remotes = (config.hosts ?? []).filter((h) => h.enabled);
+  if (process.env[NO_HOSTS_ENV] || remotes.length === 0) return { payloads, offline };
+  const run = opts.runRemote ?? defaultRunRemote;
+  const args = ["skills", LOCAL_ONLY_FLAG, "--format", "events", "--since", window.since, "--until", window.until];
+  const results = await Promise.all(remotes.map((h) => pull(run, h, args)));
+  remotes.forEach((h, i) => {
+    const r = results[i];
+    const path = savedPath(home, h.name);
+    if (!("error" in r)) {
+      save(path, r);
+      payloads.push(r);
+      return;
+    }
+    const saved = load(path);
+    process.stderr.write(`oas skills: host ${h.name}: ${r.error}${saved ? `, using its answer of ${saved.savedAt}` : ""}\n`);
+    if (saved) payloads.push(restamp(saved.payload, h.name));
+    offline.push({ name: h.name, error: r.error, ...(saved ? { savedAt: saved.savedAt } : {}) });
+  });
+  return { payloads, offline };
+}

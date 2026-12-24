@@ -7,7 +7,7 @@ import { activeDurationMs } from "../duration";
 import { resolveProject } from "../project";
 import { classifyTool } from "../tools";
 import type { AdapterSessionStats } from "../types";
-import { addTo, asNumber, asRecord, asString, bump, emptyTokens, minMaxIso, readJsonl, toIso } from "./common";
+import { addTo, asNumber, asRecord, asString, bump, bumpLoads, emptyTokens, minMaxIso, readJsonl, toIso } from "./common";
 
 function isToolResultOnly(content: unknown): boolean {
   if (!Array.isArray(content) || content.length === 0) return false;
@@ -61,10 +61,7 @@ export function extractClaudeStats(filePath: string, entry: OtherAgentEntry): Ad
         bump(tools, name);
         const cls = classifyTool(name);
         if (cls.kind === "mcp") bump(mcp, cls.server);
-        if (name === "Skill") {
-          const skill = asString(asRecord(b.input)?.skill);
-          if (skill) bump(skills, skill);
-        }
+        bumpLoads(skills, name, b.input);
       }
     }
   }

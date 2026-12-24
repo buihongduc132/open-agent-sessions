@@ -77,12 +77,9 @@ The hermes curator (`~/.hermes/hermes-agent/agent/curator.py`) is the canonical 
 | `flow/findings/hermes-curator/runtime-and-config.md` | Defaults, `auxiliary.curator` slot precedence, lifecycle gates, fork flags, CLI surface |
 
 
-## Skill Usage Analyzer (Pi-side curator input)
+## Cmd and Skill Use (`oas skills`, curator input)
 
-Pi implementation of the data-collection half of skill lifecycle. 4-tier fuzzy matcher (exact/normalized/alias/Damerau-Levenshtein) + sharded JSON filesystem cache.
-
-- **Library:** `src/skill-usage/` — spec `flow/requirements/skill-usage-analyzer/README.md`, intention `flow/intentions/2026-07-19-skill-usage-analyzer.md`
-- **Runner:** `scripts/skill-usage-heatmap.ts` — usage `flow/requirements/skill-usage-heatmap-script/README.md`, intention `flow/intentions/2026-07-20-skill-usage-heatmap-script.md`. Run weekly: `bun run scripts/skill-usage-heatmap.ts --days 7`
+`oas skills` reports cmd-pallet cmd and skill uses by item, session, harness and machine, with least and never used items (`--format json|text`, `--local-only`). Code: `src/uses/`, `src/cli/skills.ts`. A detection rule change needs a `USES_RULES_VERSION` bump (`src/uses/types.ts`). Plan: `flow/plans/2026-12-24-cmd-skill-use.md`.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
