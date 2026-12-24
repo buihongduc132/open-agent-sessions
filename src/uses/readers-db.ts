@@ -4,10 +4,10 @@
  */
 import { Database } from "bun:sqlite";
 import { asRecord, asString, tableColumns, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
 import { detectToolUse } from "./detect";
 import type { FileState } from "./jsonl";
 import type { UseLedger } from "./ledger";
+import { useProject } from "./mounts";
 import { failures, finishResult, injected, toEvents, typed, type StoreReader } from "./readers-jsonl";
 import type { StoreRef, UseEvent, UseRef } from "./types";
 
@@ -74,7 +74,7 @@ interface HermesRow {
   timestamp: number;
 }
 
-export const readHermes: StoreReader = (store, since, ledger) =>
+export const readHermes: StoreReader = (store, since, ledger, io) =>
   readDb(store, since, ledger, (db) => {
     const cols = tableColumns(db, "sessions");
     const pick = (c: string) => (cols.has(c) ? c : `NULL AS ${c}`);
@@ -111,7 +111,7 @@ export const readHermes: StoreReader = (store, since, ledger) =>
             }
           }
           if (refs.length) {
-            toEvents(store, { sessionId: r.session_id, ts: toIso(r.timestamp), project: resolveProject(session?.cwd), refs }, events);
+            toEvents(store, { sessionId: r.session_id, ts: toIso(r.timestamp), project: useProject(session?.cwd, io), refs }, events);
           }
         }
         return bounds.last ?? 0;
@@ -138,7 +138,7 @@ function partRefs(part: Record<string, unknown>, role: string | null, child: boo
   return part.synthetic ? injected(part.text) : [...typed(part.text), ...injected(part.text)];
 }
 
-const readParts: StoreReader = (store, since, ledger) =>
+const readParts: StoreReader = (store, since, ledger, io) =>
   readDb(store, since, ledger, (db) => {
     const cols = tableColumns(db, "session");
     const pick = (c: string) => (cols.has(c) ? c : `NULL AS ${c}`);
@@ -170,7 +170,7 @@ const readParts: StoreReader = (store, since, ledger) =>
           const session = sessions.get(r.session_id);
           const refs = partRefs(part, r.role, !!session?.parent_id);
           if (refs.length) {
-            toEvents(store, { sessionId: r.session_id, ts: toIso(r.time_created), project: resolveProject(session?.directory), refs }, events);
+            toEvents(store, { sessionId: r.session_id, ts: toIso(r.time_created), project: useProject(session?.directory, io), refs }, events);
           }
         }
         return bounds.last ?? 0;

@@ -6,10 +6,10 @@ import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from
 import { basename, dirname, join } from "node:path";
 import { collectJsonlFiles } from "../adapters/fs-utils";
 import { asRecord, asString, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
 import { agyProjects } from "../usage/extract-files";
 import { detectInjected, detectToolUse, detectTyped } from "./detect";
 import { readNewLines, type FileState } from "./jsonl";
+import { useProject, type MountIo } from "./mounts";
 import type { StoredEvent, UseLedger } from "./ledger";
 import type { StoreRef, UseRef } from "./types";
 
@@ -19,7 +19,7 @@ export interface ReadResult {
   /** Oldest prompt history entry (claude only, A3.1b). */
   typedOldest?: string | null;
 }
-export type StoreReader = (store: StoreRef, since: string, ledger: UseLedger) => ReadResult;
+export type StoreReader = (store: StoreRef, since: string, ledger: UseLedger, io?: MountIo) => ReadResult;
 
 export interface Found {
   sessionId: string;
@@ -190,7 +190,7 @@ function codexRefs(payload: Record<string, unknown>, subagent: boolean): UseRef[
   return payload.role === "user" ? typed(payload.content) : [];
 }
 
-export const readCodex: StoreReader = (store, since, ledger) =>
+export const readCodex: StoreReader = (store, since, ledger, io) =>
   scanStore(store, since, ledger, {
     files: () => collectJsonlFiles(store.root),
     needles: CODEX_NEEDLES,
@@ -216,7 +216,7 @@ export const readCodex: StoreReader = (store, since, ledger) =>
           return {
             sessionId: state.sessionId ?? basename(file, ".jsonl"),
             ts: toIso(rec.timestamp),
-            project: resolveProject(state.cwd),
+            project: useProject(state.cwd, io),
             refs,
           };
         },
@@ -274,7 +274,7 @@ export const readAntigravity: StoreReader = (store, since, ledger) => {
 
 const PI_NEEDLES = [...COMMON, ...LEADING_SLASH, '"type":"session"', '"Skill"'];
 
-export const readPi: StoreReader = (store, since, ledger) =>
+export const readPi: StoreReader = (store, since, ledger, io) =>
   scanStore(store, since, ledger, {
     files: () => collectJsonlFiles(store.root),
     needles: PI_NEEDLES,
@@ -301,7 +301,7 @@ export const readPi: StoreReader = (store, since, ledger) =>
         return {
           sessionId: state.sessionId ?? basename(file, ".jsonl"),
           ts: toIso(rec.timestamp) ?? toIso(message.timestamp),
-          project: resolveProject(state.cwd),
+          project: useProject(state.cwd, io),
           refs,
         };
       },
@@ -337,7 +337,7 @@ function grokSummary(dir: string): { created?: string; cwd?: string } {
   }
 }
 
-export const readGrok: StoreReader = (store, since, ledger) =>
+export const readGrok: StoreReader = (store, since, ledger, io) =>
   scanStore(store, since, ledger, {
     files: () => collectJsonlFiles(store.root).filter((f) => basename(f) === "chat_history.jsonl"),
     needles: GROK_NEEDLES,
@@ -352,7 +352,7 @@ export const readGrok: StoreReader = (store, since, ledger) =>
         record(rec) {
           const refs = grokRefs(rec);
           if (!refs.length) return;
-          return { sessionId: basename(dir), ts, project: resolveProject(summary.cwd), refs };
+          return { sessionId: basename(dir), ts, project: useProject(summary.cwd, io), refs };
         },
         finish: (state) => {
           state.ts = ts;
