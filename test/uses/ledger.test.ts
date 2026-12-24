@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { USES_RULES_VERSION } from "../../src/uses/types";
 import { ALL_TIME, at, load, pick, retag, sandbox, use, writeText } from "./fixtures";
 
 let root: string;
@@ -79,7 +80,7 @@ describe("use ledger", () => {
     ledger.commitFile(file, STATE, [use({ name: "stale-a" }), use({ name: "stale-b" })]);
     ledger.commitFile(other, STATE, [use({ sessionId: "s2", name: "untouched" })]);
     ledger.close();
-    expect(retag(dbPath(), "uses-1", "uses-0")).toBeGreaterThan(0);
+    expect(retag(dbPath(), USES_RULES_VERSION, "uses-0")).toBeGreaterThan(0);
 
     ledger = await open();
     expect(ledger.fileState(file)).toBeNull();

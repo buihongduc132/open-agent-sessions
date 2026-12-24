@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
-import type { RefKind, StoreRef, UseEvent, UseHow } from "../../src/uses/types";
+import { USES_RULES_VERSION, type RefKind, type StoreRef, type UseEvent, type UseHow } from "../../src/uses/types";
 import {
   ALL_TIME,
   PROMPT,
@@ -252,18 +252,18 @@ describe("claude queued_command (A1.4)", () => {
 });
 
 describe("claude history.jsonl", () => {
-  test("a session without transcript gives typed uses; a session with a transcript is not added again", async () => {
+  test("a session without transcript gives typed uses; a row that repeats a typed use of the transcript is not added", async () => {
     const store = seedClaude(home);
     writeJsonl(join(home, ".claude-clipwx", "history.jsonl"), [
       historyEntry("s-gone", "2026-11-20T08:00:00.000Z", "/abw-remote now"),
       historyEntry("s-gone", "2026-11-21T08:00:00.000Z", "plain words"),
-      historyEntry(CLAUDE_SID, at(6), ":cmd-pallet-noise-history:"),
+      historyEntry(CLAUDE_SID, at(0, 30), "/spb-plan again"),
     ]);
     const ledger = await open();
     await read(store, ledger);
     const gone = pick(ledger.events(...ALL_TIME)).filter((e) => e.sessionId === "s-gone");
     expect(gone).toEqual(rows("claude", "clipwx", "s-gone", "proj-alpha", [["2026-11-20T08:00:00.000Z", "any", "abw-remote", "typed"]]));
-    expect(pick(ledger.events(...ALL_TIME)).map((e) => e.name)).not.toContain("noise-history");
+    expect(pick(ledger.events(...ALL_TIME)).filter((e) => e.sessionId === CLAUDE_SID && e.name === "spb-plan").length).toBe(1);
     await read(store, ledger);
     expect(pick(ledger.events(...ALL_TIME)).filter((e) => e.sessionId === "s-gone").length).toBe(1);
     ledger.close();
@@ -368,7 +368,7 @@ describe("new rules version on a DB store", () => {
     ledger.close();
 
     expect(retag(ledgerPath(), "beta-skill", "stale-name")).toBeGreaterThan(0);
-    expect(retag(ledgerPath(), "uses-1", "uses-0")).toBeGreaterThan(0);
+    expect(retag(ledgerPath(), USES_RULES_VERSION, "uses-0")).toBeGreaterThan(0);
     const db = new Database(path);
     db.run("DELETE FROM messages WHERE session_id = 's-a'");
     db.run("DELETE FROM sessions WHERE id = 's-a'");
