@@ -9,23 +9,56 @@ import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV } from "../core/hosts";
 import { resolveHostName } from "../stats/collect";
 import { defaultRunRemote, type RemoteStatsRun } from "../stats/hosts";
 import { defaultStateDir, readLedgerLinks } from "../usage/attribute";
+import { inWindow } from "../usage/window";
 import { defaultUsesPath, openUseLedger } from "./ledger";
 import { discoverStores, READERS } from "./readers";
+import type { ReadResult } from "./readers-jsonl";
 import type { UseEvent, UseSource, UsesPayload } from "./types";
 import type { OfflineHost } from "./report";
 
 export interface UsesOpts {
   runRemote?: (host: HostEntry, args: string[]) => Promise<RemoteStatsRun>;
+  /** Clock of the remote window (tests). */
+  now?: Date;
 }
 
 type Window = { since: string; until: string };
+
+/** Peers are always pulled at least this far back, so that a saved answer serves a later, wider question. */
+const PULL_DAYS = 45;
+
+/** Events per `<agent>:<alias>`. */
+function sourceCounts(events: UseEvent[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const e of events) counts.set(`${e.agent}:${e.alias}`, (counts.get(`${e.agent}:${e.alias}`) ?? 0) + 1);
+  return counts;
+}
+
+/**
+ * The asked window of a peer's answer, with the events of its sources counted again. An answer that starts later
+ * than asked (a saved one) proves nothing before its own start.
+ */
+function cut(p: UsesPayload, window: Window): UsesPayload {
+  const events = p.events.filter((e) => inWindow(e.ts, window));
+  const counts = sourceCounts(events);
+  const from = p.window?.since;
+  const short = !!from && Date.parse(from) > Date.parse(window.since);
+  const clamp = (date: string | null): string | null => (date && short && Date.parse(date) < Date.parse(from!) ? from! : date);
+  const sources = p.sources.map((s) => ({
+    ...s,
+    events: counts.get(s.source) ?? 0,
+    oldest: clamp(s.oldest),
+    typedOldest: clamp(s.typedOldest ?? null),
+  }));
+  return { ...p, window, events, sources };
+}
 
 /** One payload for this machine: every store read, events of the window from the ledger. */
 export function collectLocalUses(home: string, host: string, window: Window, _opts: UsesOpts = {}): UsesPayload {
   const ledger = openUseLedger(defaultUsesPath(home));
   try {
     const read = discoverStores(home).map((store) => {
-      let result: { oldest: string | null; failed: string | null };
+      let result: ReadResult;
       try {
         result = READERS[store.agent](store, window.since, ledger);
       } catch (error) {
@@ -35,12 +68,12 @@ export function collectLocalUses(home: string, host: string, window: Window, _op
       return { source: `${store.agent}:${store.alias}`, ...result };
     });
     const events: UseEvent[] = ledger.events(window.since, window.until).map((e) => ({ ...e, host }));
-    const counts = new Map<string, number>();
-    for (const e of events) counts.set(`${e.agent}:${e.alias}`, (counts.get(`${e.agent}:${e.alias}`) ?? 0) + 1);
+    const counts = sourceCounts(events);
     const sources: UseSource[] = read.map((r) => ({
       host,
       source: r.source,
       oldest: r.oldest,
+      typedOldest: r.typedOldest ?? null,
       events: counts.get(r.source) ?? 0,
       failed: r.failed,
     }));
@@ -114,20 +147,25 @@ export async function collectFleetUses(
   const remotes = (config.hosts ?? []).filter((h) => h.enabled);
   if (process.env[NO_HOSTS_ENV] || remotes.length === 0) return { payloads, offline };
   const run = opts.runRemote ?? defaultRunRemote;
-  const args = ["skills", LOCAL_ONLY_FLAG, "--format", "events", "--since", window.since, "--until", window.until];
+  const now = opts.now ?? new Date();
+  const floor = new Date(now.getTime() - PULL_DAYS * 86_400_000).toISOString();
+  const since = Date.parse(window.since) < Date.parse(floor) ? window.since : floor;
+  const args = ["skills", LOCAL_ONLY_FLAG, "--format", "events", "--since", since, "--until", now.toISOString()];
   const results = await Promise.all(remotes.map((h) => pull(run, h, args)));
   remotes.forEach((h, i) => {
     const r = results[i];
     const path = savedPath(home, h.name);
     if (!("error" in r)) {
       save(path, r);
-      payloads.push(r);
+      payloads.push(cut(r, window));
       return;
     }
     const saved = load(path);
-    process.stderr.write(`oas skills: host ${h.name}: ${r.error}${saved ? `, using its answer of ${saved.savedAt}` : ""}\n`);
-    if (saved) payloads.push(restamp(saved.payload, h.name));
-    offline.push({ name: h.name, error: r.error, ...(saved ? { savedAt: saved.savedAt } : {}) });
+    // the records of a saved answer end where its window ends
+    const savedAt = saved && (saved.payload.window?.until ?? saved.savedAt);
+    process.stderr.write(`oas skills: host ${h.name}: ${r.error}${savedAt ? `, using its records up to ${savedAt}` : ""}\n`);
+    if (saved) payloads.push(cut(restamp(saved.payload, h.name), window));
+    offline.push({ name: h.name, error: r.error, ...(savedAt ? { savedAt } : {}) });
   });
   return { payloads, offline };
 }

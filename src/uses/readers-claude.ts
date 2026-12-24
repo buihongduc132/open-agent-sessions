@@ -80,13 +80,13 @@ const HISTORY_NEEDLES = ['"display":"/', "\\n/", "cmd-pallet", ":cli-skill-", "s
  * transcript. The store that owns a history file is the first claude dir that reaches it, so a shared (symlinked)
  * history is read once.
  */
-function claudeHistory(store: StoreRef, ledger: UseLedger): void {
+function claudeHistory(store: StoreRef, ledger: UseLedger): string | null {
   const own = dirname(store.root);
   const history = real(join(own, "history.jsonl"));
-  if (!history) return;
+  if (!history) return null;
   const dirs = claudeDirs(dirname(own));
   const owner = dirs.find((d) => real(join(d, "history.jsonl")) === history);
-  if (owner && owner !== own) return;
+  if (owner && owner !== own) return null;
   const events: StoredEvent[] = [];
   // Read whole every run: the file is small.
   const state = readNewLines(history, null, HISTORY_NEEDLES, (rec) => {
@@ -95,16 +95,41 @@ function claudeHistory(store: StoreRef, ledger: UseLedger): void {
     const refs = typed(rec.display);
     if (refs.length) toEvents(store, { sessionId, ts: toIso(rec.timestamp), project: resolveProject(asString(rec.project)), refs }, events);
   });
-  const first = firstTimestamp(history);
-  if (first) ledger.noteOldest(store.agent, store.alias, first);
   ledger.commitFile(history, state, events);
+  // entries are appended in time order; typed prompts only, so this never dates the store (A3.1b)
+  return firstTimestamp(history) ?? null;
+}
+
+/**
+ * The days a store had a transcript (A3.1): the day of the mtime of every file seen, and once per file the day of
+ * its first record.
+ */
+function transcriptDays(ledger: UseLedger) {
+  const days = new Set<string>();
+  const dated: string[] = [];
+  return {
+    seen(file: string, mtime: string): undefined {
+      days.add(mtime.slice(0, 10));
+      if (ledger.isDated(file)) return;
+      try {
+        const first = firstTimestamp(file);
+        if (first) days.add(first.slice(0, 10));
+        dated.push(file);
+      } catch {
+        // unreadable: the next run tries again; a read of the file reports it
+      }
+    },
+    store: (agent: string, alias: string) => ledger.noteDays(agent, alias, days, dated),
+  };
 }
 
 export const readClaude: StoreReader = (store, since, ledger) => {
+  const days = transcriptDays(ledger);
   const scanned = scanStore(store, since, ledger, {
     files: () => collectJsonlFiles(store.root),
     needles: CLAUDE_NEEDLES,
     skip: CLAUDE_SKIP,
+    seen: days.seen,
     open: (file) => ({
       record(rec) {
         const refs = claudeRefs(rec);
@@ -120,10 +145,12 @@ export const readClaude: StoreReader = (store, since, ledger) => {
     }),
   });
   const failed = failures();
+  let typedOldest: string | null = null;
   try {
-    claudeHistory(store, ledger);
+    days.store(store.agent, store.alias);
+    typedOldest = claudeHistory(store, ledger);
   } catch (error) {
     failed.add(error, "history.jsonl");
   }
-  return finishResult(store, ledger, scanned.failed ?? failed.value());
+  return { ...finishResult(store, ledger, scanned.failed ?? failed.value()), typedOldest };
 };

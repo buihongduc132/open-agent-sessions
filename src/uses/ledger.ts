@@ -21,7 +21,11 @@ export interface UseLedger {
   /** null = never read, or read with other rules. */
   fileState(path: string): FileState | null;
   events(since: string, until: string): UseEvent[];
+  /** Start of proven evidence: claude = from its transcript days, else the oldest noted time or event. */
   oldest(agent: string, alias: string): string | null;
+  /** True once the first record of this transcript is in the days. */
+  isDated(path: string): boolean;
+  noteDays(agent: string, alias: string, days: Iterable<string>, dated: Iterable<string>): void;
   noteOldest(agent: string, alias: string, iso: string): void;
   close(): void;
 }
@@ -42,6 +46,9 @@ CREATE TABLE IF NOT EXISTS files (
   head TEXT NOT NULL, tail TEXT NOT NULL, session_id TEXT, cwd TEXT, ts TEXT, mtime REAL, born REAL
 );
 CREATE TABLE IF NOT EXISTS oldest (agent TEXT NOT NULL, alias TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (agent, alias));
+CREATE TABLE IF NOT EXISTS days (agent TEXT NOT NULL, alias TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (agent, alias, day));
+CREATE TABLE IF NOT EXISTS dated (path TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 /** Columns that a ledger of an earlier version does not have yet. */
@@ -83,6 +90,29 @@ WHERE e.ts >= ? AND e.ts <= ?
       AND (coalesce(g.born, 9e18), o.session_id) < (coalesce(f.born, 9e18), e.session_id)))
 ORDER BY e.ts, e.agent, e.alias, e.session_id, e.kind, e.name, e.how`;
 
+/** A hole of more days than this between two transcript days ends the run of proven evidence. */
+const RUN_GAP_DAYS = 7;
+
+/** First day of the last run of days in which no two neighbours are more than RUN_GAP_DAYS apart. */
+function runStart(days: string[]): string | null {
+  let start: string | null = null;
+  for (let i = days.length - 1; i >= 0; i--) {
+    if (start && (Date.parse(start) - Date.parse(days[i])) / 86_400_000 > RUN_GAP_DAYS) break;
+    start = days[i];
+  }
+  return start && `${start}T00:00:00.000Z`;
+}
+
+/** Another rules version: the stored oldest dates are of the old rules, the readers note them again (A3.1c). */
+function checkRules(db: Database): void {
+  db.transaction(() => {
+    const row = db.query<{ value: string }, []>("SELECT value FROM meta WHERE key = 'rules'").get();
+    if (row?.value === USES_RULES_VERSION) return;
+    db.run("DELETE FROM oldest");
+    db.run("INSERT OR REPLACE INTO meta (key, value) VALUES ('rules', ?)", [USES_RULES_VERSION]);
+  }).immediate();
+}
+
 /** File birth time in ms; null when the file system does not keep it or the file is gone. */
 function birthTime(path: string): number | null {
   try {
@@ -102,6 +132,7 @@ function setup(db: Database): void {
       db.exec(TABLES);
       addColumns(db);
       db.exec(INDEXES);
+      checkRules(db);
       return;
     } catch (error) {
       if (attempt >= 100 || !/busy|locked/i.test((error as Error).message)) throw error;
@@ -206,7 +237,20 @@ export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
           loose: r.loose === 1,
         }));
     },
+    isDated: (path) => db.query("SELECT 1 FROM dated WHERE path = ?").get(path) !== null,
+    noteDays(agent, alias, days, dated) {
+      write(() => {
+        const day = db.query("INSERT OR IGNORE INTO days (agent, alias, day) VALUES (?, ?, ?)");
+        for (const d of days) day.run(agent, alias, d);
+        const path = db.query("INSERT OR IGNORE INTO dated (path) VALUES (?)");
+        for (const p of dated) path.run(p);
+      });
+    },
     oldest(agent, alias) {
+      if (agent === "claude") {
+        const rows = db.query<{ day: string }, [string, string]>("SELECT day FROM days WHERE agent = ? AND alias = ? ORDER BY day").all(agent, alias);
+        return runStart(rows.map((r) => r.day));
+      }
       const noted = db.query<{ ts: string }, [string, string]>("SELECT ts FROM oldest WHERE agent = ? AND alias = ?").get(agent, alias)?.ts;
       const first = db
         .query<{ ts: string | null }, [string, string]>("SELECT MIN(ts) AS ts FROM events WHERE agent = ? AND alias = ?")

@@ -137,6 +137,7 @@ const MARKER = /<auto-injected-cmd-pallet-content: ([^>\n]+?)>\r?\n<location> ([
 /** Inject-hook blocks: one typed ref per marker. The file body and later `(READ by …)` lines are no use. */
 export function detectInjected(text: string): UseRef[] {
   const refs = refSet();
+  if (ROOM_BOT.test(text.trimStart())) return refs.list();
   for (const m of text.matchAll(MARKER)) {
     const n = normalizeName(m[1]);
     if (n) refs.add(classifyPath(m[2])?.kind ?? (m[2].endsWith("SKILL.md") ? "skill" : "cmd"), n.name, "typed");
@@ -182,6 +183,8 @@ function slashUse(raw: string, add: Sink): void {
 /** OpenMausBot puts its system prompt into the user message: only what follows the send time is the message. */
 const BOT_PREAMBLE = /^(?:You are [^\n]{0,200}\bin OpenMausBot\b|Context from OpenMausBot updated)/;
 const SENT_AT = /Current time when this message was sent:[^\n]*\n/g;
+/** A room bot gets the whole room history in every message: nothing in it is typed for this session. */
+const ROOM_BOT = /^You are [^\n]{0,200}\ba bot in the room "[^\n]{0,200}" in OpenMausBot\b/;
 
 function sent(text: string): string {
   if (!BOT_PREAMBLE.test(text)) return text;
@@ -192,7 +195,7 @@ function sent(text: string): string {
 /** D8: the exact forms of the inject hook in text the user (or a calling agent) wrote. */
 export function detectTyped(text: string): UseRef[] {
   const start = text.trimStart();
-  if (NOT_TYPED.some((p) => start.startsWith(p)) || NOT_TYPED_RE.test(start)) return [];
+  if (NOT_TYPED.some((p) => start.startsWith(p)) || NOT_TYPED_RE.test(start) || ROOM_BOT.test(start)) return [];
   let body = sent(start);
   for (const re of BACKGROUND) body = body.replace(re, " ");
   const current = body.indexOf("[current message");

@@ -79,7 +79,7 @@ The hermes curator (`~/.hermes/hermes-agent/agent/curator.py`) is the canonical 
 
 ## Cmd and Skill Use (`oas skills`, curator input)
 
-`oas skills` reports cmd-pallet cmd and skill uses by item, session, harness and machine, with least and never used items (`--format json|text`, `--local-only`). Code: `src/uses/`, `src/cli/skills.ts`. A detection rule change needs a `USES_RULES_VERSION` bump (`src/uses/types.ts`). Plan: `flow/plans/2026-12-24-cmd-skill-use.md`.
+`oas skills` reports cmd-pallet cmd and skill uses by item, session, harness and machine, with least and never used items (`--format json|text`, `--local-only`). Code: `src/uses/`, `src/cli/skills.ts`. `sources[].oldest` is the start of proven evidence (claude: transcript days), `typedOldest` the oldest typed prompt; peers are pulled for at least 45 days. A detection rule change needs a `USES_RULES_VERSION` bump (`src/uses/types.ts`). Plan: `flow/plans/2026-12-24-cmd-skill-use.md`.
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence

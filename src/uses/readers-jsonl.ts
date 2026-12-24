@@ -16,6 +16,8 @@ import type { StoreRef, UseRef } from "./types";
 export interface ReadResult {
   oldest: string | null;
   failed: string | null;
+  /** Oldest prompt history entry (claude only, A3.1b). */
+  typedOldest?: string | null;
 }
 export type StoreReader = (store: StoreRef, since: string, ledger: UseLedger) => ReadResult;
 
@@ -84,6 +86,8 @@ interface Spec {
   files: () => string[];
   needles: readonly string[];
   skip?: readonly string[];
+  /** Called for every file, read or not; a returned time is a proof of how far back the store goes. */
+  seen?(file: string, mtime: string): string | undefined;
   open(file: string, prev: FileState | null, mtime: string): FileParser;
 }
 
@@ -100,6 +104,7 @@ export function scanStore(store: StoreRef, since: string, ledger: UseLedger, spe
       try {
         const st = statSync(file);
         const mtime = new Date(st.mtimeMs).toISOString();
+        note(spec.seen?.(file, mtime));
         if (st.mtimeMs < sinceMs) {
           note(mtime);
           continue;
@@ -337,6 +342,8 @@ export const readGrok: StoreReader = (store, since, ledger) =>
     files: () => collectJsonlFiles(store.root).filter((f) => basename(f) === "chat_history.jsonl"),
     needles: GROK_NEEDLES,
     skip: ['"type":"tool_result"'],
+    // a session without any use still dates the store (A3.4)
+    seen: (file, mtime) => grokSummary(dirname(file)).created ?? mtime,
     open: (file, prev, mtime) => {
       const dir = dirname(file);
       const summary = grokSummary(dir);

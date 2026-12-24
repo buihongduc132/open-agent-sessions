@@ -86,7 +86,7 @@ function table(rows: string[][]): string {
   return rows.map((r) => r.map((cell, c) => (c < r.length - 1 ? cell.padEnd(widths[c]) : cell)).join("  ").trimEnd()).join("\n") + "\n";
 }
 
-/** Items first; the evidence (oldest record per source, machines without an answer) closes the text. */
+/** Items first; the evidence (how far back each source goes, machines without an answer) closes the text. */
 export function formatSkillsText(r: SkillsReport): string {
   const rows = [["status", "kind", "sessions", "uses", "last used", "added", "name"]];
   for (const i of r.items) {
@@ -95,13 +95,16 @@ export function formatSkillsText(r: SkillsReport): string {
   let out = `oas skills ${r.window.since} .. ${r.window.until} (generated ${r.generatedAt})\n\n${table(rows)}`;
   const e = r.excluded;
   out += `\n${r.unlisted.length} used names are in no catalog · left out: edit ${e.edit}, scan ${e.scan}, maintenance ${e.maintenance}, duplicate ${e.duplicate}\n`;
-  out += "\nOldest record per source (no use before it can be seen):\n";
-  const sources = [["machine", "source", "oldest", "uses seen", "problem"]];
-  for (const s of r.sources) sources.push([s.host, s.source, s.oldest?.slice(0, 10) ?? "none", String(s.events), s.failed ?? ""]);
+  out += "\nProven evidence per source (a use before `oldest` may be missing):\n";
+  const sources = [["machine", "source", "oldest", "uses seen", "note"]];
+  for (const s of r.sources) {
+    const note = [s.typedOldest ? `typed prompts since ${s.typedOldest.slice(0, 10)}` : "", s.failed ?? ""].filter(Boolean).join("; ");
+    sources.push([s.host, s.source, s.oldest?.slice(0, 10) ?? "none", String(s.events), note]);
+  }
   out += table(sources);
   for (const h of r.hosts) {
     if (h.state === "offline") out += `machine ${h.name} is offline: its uses are missing (${h.error})\n`;
-    if (h.state === "stale") out += `machine ${h.name} did not answer: its uses are as of ${h.savedAt} (${h.error})\n`;
+    if (h.state === "stale") out += `${h.name} did not answer: its records end at ${h.savedAt?.slice(0, 16)}Z (${h.error})\n`;
   }
   return out;
 }
@@ -129,7 +132,7 @@ export async function runSkills(argv: Record<string, unknown>, io: SkillsIo = de
       const config = loadStatsConfig(process.cwd(), home);
       collected = args.localOnly || args.format === "events"
         ? { payloads: [collectLocalUses(home, resolveHostName(config), window)], offline: [] }
-        : await collectFleetUses(config, home, window);
+        : await collectFleetUses(config, home, window, { now });
     }
     if (args.format === "events") {
       io.out(JSON.stringify(collected.payloads[0]));

@@ -63,7 +63,11 @@ function near(names: Names, name: string): CatalogEntry | undefined {
 function resolver(catalog: CatalogEntry[]): (e: UseEvent) => CatalogEntry | undefined {
   const byKind = { cmd: index(catalog, "cmd"), skill: index(catalog, "skill") };
   return (e) => {
-    if (e.kind !== "any") return byKind[e.kind].exact.get(e.name) ?? (e.loose ? near(byKind[e.kind], e.name) : undefined);
+    if (e.kind !== "any") {
+      const hit = byKind[e.kind].exact.get(e.name) ?? (e.loose ? near(byKind[e.kind], e.name) : undefined);
+      // a harness reads its generated copy of a skill from a cmd folder
+      return hit ?? (e.kind === "cmd" && e.how === "read" ? byKind.skill.exact.get(e.name) : undefined);
+    }
     const order: ItemKind[] = e.how === "typed" ? ["cmd", "skill"] : ["skill", "cmd"];
     for (const k of order) {
       const hit = byKind[k].exact.get(e.name);
