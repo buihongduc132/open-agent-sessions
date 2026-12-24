@@ -266,6 +266,7 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V plan rev 4 (`b75e56d`): REJECT (same agent; 1 blocking: loose name match for built-in slash commands; 2 non-blocking) → rev 5 fixes all 3.
 - @V plan rev 5 (`55b0ac8`): APPROVE (agent abf6a1af7b8686afe): "APPROVE: plan rev 5 (`55b0ac8`) is good to build." It covers the two lines added after it (kind of typed forms; built-ins checked before `pi:`).
 - @V Amendment A1 (`020044c`): APPROVE (agent abf6a1af7b8686afe).
+- @V Amendment A2 (`157be54`): REJECT, A2.6 only (agent abf6a1af7b8686afe) → A2.6 by uuid for claude only; its 3 non-blocking points are in A2.3, A2.6b and K4.
 
 ## Amendment A1 (gaps found while writing RED `babe196`; all protect [U3])
 - A1.1 grok `use_tool{tool_name, tool_input}` is unwrapped like the other wrappers (D1); `search_replace` is a write tool (D2).
@@ -288,14 +289,16 @@ Comparison of (harness, session, item) for 2026-11-09 … 2026-12-24, `oas` at `
 | W | use after 12:00 UTC, outside the counter window | 25 | no change |
 | K1 | skill read from a project copy or from the repo checkout (counter wants a home path) | about 60 | no change: it is the same item (D2) |
 | K2 | `skill_view` that answered "Ambiguous skill name" | 11 | no change: the agent asked for the item |
+| K4 | codex reads through a JavaScript `.map` over a list of paths, or `remote_desktop_commander_start_process` | a few | no change: no literal shell command |
 | K3 | read of an item the same session edited; loose name in a quoted plan | rest | no change: D6, D8 |
 
 - A2.1 (D3) `for V in W…; do BODY; done`: BODY is read once per word, words after substitution and brace expansion. A word with `$(`, a backtick, `*` or an unknown variable is skipped. Limits: 50 words per loop, 200 body runs per command. D4 (more than SCAN_LIMIT items in one tool call → `scan`) applies after that. Works with newlines instead of `;`, with an assignment in BODY (`p=…/$s/SKILL.md; head -9 "$p"`), in `[ -f $f ] && sed -n …`, and for a nested name (`planning/references/x` → `planning`).
 - A2.2 (D2) `.gemini/agy-cmd-skills/<name>/SKILL.md` → cmd `<name>`. `.claude*/commands/pi/<name>.md` and `.codex*/prompts/<name>.md` → cmd `<name>`.
-- A2.3 (readers) `history.jsonl` rows count for every session. D5 merges the row with the transcript record of the same prompt.
+- A2.3 (readers) `history.jsonl` rows are looked at for every session. A row counts only when the ledger has no typed use of that item in that session from another file.
 - A2.4 (D3) `ssh [options] HOST COMMAND…` → COMMAND is read like `bash -c`.
 - A2.5 (codex reader) first line has `payload.subagent_history_start_ordinal` = N → records with `ordinal` < N are copies and do not count.
-- A2.6 (ledger) `files` gets a column `born` (file birth time at the first commit). `events()`: records of one agent with the same millisecond, kind, name and how in more than one session are one record copied by a fork; the session whose file was born first keeps it (tie or no birth time → smallest session id).
+- A2.6 (claude only) the reader stores the record `uuid` with each event (`events.uuid`, null for every other harness); `files` gets `born` (file birth time at the first commit). `events()`: claude events with the same uuid, kind, name and how in more than one session are one record copied by a fork; the session whose file was born first keeps it (tie or no birth time → smallest session id). Two sessions with the same time and different uuids both stay. The uuid is not in any output.
+- A2.6b `openUseLedger` adds the missing columns to a ledger with the old schema (`ALTER TABLE … ADD COLUMN`).
 - A2.7 `BUILTIN_SLASH` also holds `goal` and `loop`. `USES_RULES_VERSION` → `uses-2`.
 - A2.8 test only: a file with the same size and mtime is not opened again (`4ea87ea`).
-- RED by agent A, GREEN by agent B, then the same comparison again: every remaining difference must be in W, K1, K2 or K3, else this step repeats.
+- RED by agent A, GREEN by agent B, then the same comparison again: every remaining difference must be in W or K1-K4, else this step repeats.
