@@ -265,3 +265,10 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V plan rev 3 (`01fc2d7`): REJECT (agent abf6a1af7b8686afe; 3 blocking: name and marker rules, rules version, plan shape; 6 non-blocking) → rev 4 fixes 3 + 5. The 6th (RT1 and RT2 are visible changes): both follow the binding single-authority rule and are reported to the user.
 - @V plan rev 4 (`b75e56d`): REJECT (same agent; 1 blocking: loose name match for built-in slash commands; 2 non-blocking) → rev 5 fixes all 3.
 - @V plan rev 5 (`55b0ac8`): APPROVE (agent abf6a1af7b8686afe): "APPROVE: plan rev 5 (`55b0ac8`) is good to build." It covers the two lines added after it (kind of typed forms; built-ins checked before `pi:`).
+
+## Amendment A1 (gaps found while writing RED `babe196`; all protect [U3])
+- A1.1 grok `use_tool{tool_name, tool_input}` is unwrapped like the other wrappers (D1); `search_replace` is a write tool (D2).
+- A1.2 opencode `skill{name}` is a by-name call (D1).
+- A1.3 `<command-name>x` and a leading `/x` without `pi:` give kind `any`, so a typed `/<skill-name>` counts for the skill; when both catalogs have the name, typed → cmd (unchanged report rule).
+- A1.4 claude `attachment` of type `queued_command` (a prompt sent while the agent works) is typed text (B5 claude row), same D8 exclusions.
+- RED for A1.1-A1.4 by agent A before GREEN.
