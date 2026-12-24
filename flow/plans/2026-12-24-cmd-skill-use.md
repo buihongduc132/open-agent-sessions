@@ -28,9 +28,7 @@
 - `src/skill-usage/` analyzer + fuzzy (text mentions for the pi curator) is a different capability and stays.
 
 ## Test ledger
-| new test | old tests it overlaps | merge target | consolidate ticket |
-|---|---|---|---|
-| none — searched skills, skill-usage, detect in test/ (RT1 keeps the existing stats assertions unchanged) | none | none | none |
+none — searched `skills`, `skill-usage`, `detect` in test/. RT1 keeps the existing stats assertions unchanged.
 
 ## Family table
 | family | N seen | evidence |
