@@ -207,6 +207,47 @@ export function discoverAntigravityStores(
   return out;
 }
 
+/**
+ * Every `<home>/.hermes/profiles/<name>/state.db` as a hermes entry to APPEND (alias `hermes-<name>`, sorted),
+ * one per real path, skipping real paths already configured (a configured hermes entry without `path` = `<home>/.hermes/state.db`).
+ */
+export function discoverHermesStores(
+  home: string,
+  config: Config,
+): { agent: "hermes"; alias: string; enabled: true; path: string }[] {
+  const real = (p: string): string | null => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  const root = join(home, ".hermes");
+  const seen = new Set<string>();
+  for (const a of config.agents) {
+    if (a.agent !== "hermes") continue;
+    const p = (a as { path?: string }).path;
+    const r = real(p ? (p.startsWith("~/") ? join(home, p.slice(2)) : p) : join(root, "state.db"));
+    if (r) seen.add(r);
+  }
+  let names: string[] = [];
+  try {
+    names = readdirSync(join(root, "profiles")).sort();
+  } catch {
+    return [];
+  }
+  const out: { agent: "hermes"; alias: string; enabled: true; path: string }[] = [];
+  for (const n of names) {
+    const path = join(root, "profiles", n, "state.db");
+    if (!existsSync(path)) continue;
+    const r = real(path);
+    if (!r || seen.has(r)) continue;
+    seen.add(r);
+    out.push({ agent: "hermes", alias: `hermes-${n}`, enabled: true, path });
+  }
+  return out;
+}
+
 /** Stats runtime plus every discovered claude store (aliases made unique against configured ones). */
 export function loadUsageRuntime(
   cwd: string = process.cwd(),
@@ -230,6 +271,13 @@ export function loadUsageRuntime(
     let alias = e.alias;
     while (takenAgy.has(alias)) alias = `${alias}-store`;
     takenAgy.add(alias);
+    extra.push({ ...e, alias });
+  }
+  const takenHermes = new Set(base.agents.filter((a) => a.agent === "hermes").map((a) => a.alias));
+  for (const e of discoverHermesStores(home, base)) {
+    let alias = e.alias;
+    while (takenHermes.has(alias)) alias = `${alias}-store`;
+    takenHermes.add(alias);
     extra.push({ ...e, alias });
   }
   const config = { ...base, agents: [...base.agents, ...extra] } as Config;
