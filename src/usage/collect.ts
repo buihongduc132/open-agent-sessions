@@ -4,7 +4,7 @@
  */
 import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Config, HostEntry } from "../config/types";
 import { createAllAgentFactories } from "../core/agent-factories";
 import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV } from "../core/hosts";
@@ -163,8 +163,16 @@ export function discoverClaudeStores(
 }
 
 /** Stats runtime plus every discovered claude store (aliases made unique against configured ones). */
-export function loadUsageRuntime(cwd: string = process.cwd(), home: string = process.env.HOME || homedir()): StatsRuntime {
-  const base = loadStatsConfig(cwd, home);
+export function loadUsageRuntime(
+  cwd: string = process.cwd(),
+  home: string = process.env.HOME || homedir(),
+  bundled: string = join(import.meta.dir, "..", "..", "oas.config.yaml"),
+): StatsRuntime {
+  // No cwd / home config (fresh `~/.oas` install on a peer): use the repo's own agent list, so a peer reports
+  // every installed agent instead of only the built-in opencode default. A missing store then shows as a failed source.
+  const searched = [join(cwd, "oas.config.yaml"), join(cwd, "oas.config.yml"), join(home, ".config", "oas", "config.yaml"), join(home, ".config", "oas", "config.yml")];
+  const noConfig = !searched.some((p) => existsSync(p)) && existsSync(bundled);
+  const base = loadStatsConfig(noConfig ? dirname(bundled) : cwd, home);
   const taken = new Set(base.agents.filter((a) => a.agent === "claude").map((a) => a.alias));
   const extra = discoverClaudeStores(home, base).map((e) => {
     let alias = e.alias;
