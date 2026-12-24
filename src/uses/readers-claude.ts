@@ -6,10 +6,10 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { collectJsonlFiles } from "../adapters/fs-utils";
 import { asRecord, asString, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
 import { detectToolUse } from "./detect";
 import { readNewLines } from "./jsonl";
 import type { StoredEvent, UseLedger } from "./ledger";
+import { NOT_READ, isNetworkPath, networkTarget, useProject, type MountIo } from "./mounts";
 import {
   COMMON,
   LEADING_SLASH,
@@ -53,13 +53,13 @@ function claudeRefs(rec: Record<string, unknown>): UseRef[] {
 }
 
 /** `<home>/.claude*` dirs that hold `projects`, sorted: history owners and known transcripts. */
-function claudeDirs(home: string): string[] {
+function claudeDirs(home: string, io?: MountIo): string[] {
   try {
     return readdirSync(home)
       .filter((d) => d === ".claude" || d.startsWith(".claude-"))
       .sort()
       .map((d) => join(home, d))
-      .filter((d) => existsSync(join(d, "projects")));
+      .filter((d) => isNetworkPath(join(d, "projects"), io) || existsSync(join(d, "projects")));
   } catch {
     return [];
   }
@@ -80,20 +80,23 @@ const HISTORY_NEEDLES = ['"display":"/', "\\n/", "cmd-pallet", ":cli-skill-", "s
  * transcript. The store that owns a history file is the first claude dir that reaches it, so a shared (symlinked)
  * history is read once.
  */
-function claudeHistory(store: StoreRef, ledger: UseLedger): string | null {
+export function claudeHistory(store: StoreRef, ledger: UseLedger, io?: MountIo): string | null {
   const own = dirname(store.root);
-  const history = real(join(own, "history.jsonl"));
+  const path = join(own, "history.jsonl");
+  const where = (p: string) => networkTarget(p, io) ?? real(p);
+  const history = where(path);
   if (!history) return null;
-  const dirs = claudeDirs(dirname(own));
-  const owner = dirs.find((d) => real(join(d, "history.jsonl")) === history);
+  const dirs = claudeDirs(dirname(own), io);
+  const owner = dirs.find((d) => where(join(d, "history.jsonl")) === history);
   if (owner && owner !== own) return null;
+  if (isNetworkPath(path, io)) throw new Error(NOT_READ);
   const events: StoredEvent[] = [];
   // Read whole every run: the file is small.
   const state = readNewLines(history, null, HISTORY_NEEDLES, (rec) => {
     const sessionId = asString(rec.sessionId);
     if (!sessionId) return;
     const refs = typed(rec.display);
-    if (refs.length) toEvents(store, { sessionId, ts: toIso(rec.timestamp), project: resolveProject(asString(rec.project)), refs }, events);
+    if (refs.length) toEvents(store, { sessionId, ts: toIso(rec.timestamp), project: useProject(asString(rec.project), io), refs }, events);
   });
   ledger.commitFile(history, state, events);
   // entries are appended in time order; typed prompts only, so this never dates the store (A3.1b)
@@ -123,7 +126,7 @@ function transcriptDays(ledger: UseLedger) {
   };
 }
 
-export const readClaude: StoreReader = (store, since, ledger) => {
+export const readClaude: StoreReader = (store, since, ledger, io) => {
   const days = transcriptDays(ledger);
   const scanned = scanStore(store, since, ledger, {
     files: () => collectJsonlFiles(store.root),
@@ -137,7 +140,7 @@ export const readClaude: StoreReader = (store, since, ledger) => {
         return {
           sessionId: asString(rec.sessionId) ?? basename(file, ".jsonl"),
           ts: toIso(rec.timestamp),
-          project: resolveProject(asString(rec.cwd)),
+          project: useProject(asString(rec.cwd), io),
           refs,
           uuid: asString(rec.uuid),
         };
@@ -148,7 +151,7 @@ export const readClaude: StoreReader = (store, since, ledger) => {
   let typedOldest: string | null = null;
   try {
     days.store(store.agent, store.alias);
-    typedOldest = claudeHistory(store, ledger);
+    typedOldest = claudeHistory(store, ledger, io);
   } catch (error) {
     failed.add(error, "history.jsonl");
   }

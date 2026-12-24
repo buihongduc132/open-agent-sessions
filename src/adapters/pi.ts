@@ -324,8 +324,10 @@ function buildPiAdapter(
 }
 
 /** pi stores sessions under ~/.pi/agent/sessions; ~/.pi/sessions is the older layout. */
-export function defaultPiSessionsDir(home: string = homedir()): string {
+export function defaultPiSessionsDir(home: string = homedir(), onNetwork?: (path: string) => string | null): string {
   const agentPath = join(home, ".pi", "agent", "sessions");
+  // `oas skills` (plan A4): a dir on a network disk is not stat-ed, it is taken as it is
+  if (onNetwork?.(agentPath)) return agentPath;
   return safeStat(agentPath)?.isDirectory() ? agentPath : join(home, ".pi", "sessions");
 }
 

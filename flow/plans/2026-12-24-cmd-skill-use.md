@@ -272,6 +272,9 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - @V work, reader (`7f88e9a`): REJECT (agent af317e7b0a483b8b0; B1 evidence date, B2 narrow cache) → A3.1-A3.4.
 - @V Amendment A3 (`426d31f`): REJECT (same agent; C1 old transcript group, C2 stored dates, C3 cache window) → A3 rev 2: A3.1, A3.1c, A3.2; its 2 non-blocking points → A3.5, A3.2b.
 - @V Amendment A3 rev 2 (`94168df`): APPROVE (same agent); its N2 and N3 are in A3.1c and A3.2, N4 is a RED case (hole of 7 days joins, 8 days cuts).
+- @V Amendment A4 (`ff67271`): REJECT (agent af317e7b0a483b8b0; F1 pi store on the network disk, F2 autofs) → A4 rev 2: A4.4, A4.1.
+- @V Amendment A4 rev 2 (`6a4be78`): APPROVE (same agent); its N1 (the mount check runs before any `stat` or `realpath` of a store path; a linked pi store is listed as failed, no fallback to another pi folder) is a RED case.
+- @V work, A4 (`40984c9`): APPROVE (agent af317e7b0a483b8b0): "APPROVE A4 as built (`40984c9`): no blocking finding." Known limit: the skill catalog is not guarded; the fleet pull (`--format events`) does not load it.
 - @V work, page after A3 (`8b9a323`): APPROVE (agent a8d90055afa8ac1e6): "APPROVE `8b9a323` for merge (page and routing). No blocking finding."
 - @V work, reader after A3 (`2f42595`): APPROVE (agent af317e7b0a483b8b0): "APPROVE the reader at `2f42595`: no blocking finding." Known limits from it: a peer that is offline for longer than the window keeps its old evidence date (its warning still shows); the first run on a machine uses the default window.
 
@@ -360,3 +363,12 @@ Details fixed after RED (`49ea2d7`, `d0bd0a82`):
 - Warning of a stale machine: "<host> did not answer: its records end at <savedAt, minutes>".
 
 RED for A3.1-A3.4 by agent A, for A3.5-A3.10 by agent C; GREEN by B and D.
+
+## Amendment A4 (deploy step 3 on main2; protects [U3] and [U4])
+Evidence: the first scan on main2 waited more than 25 minutes in `rpc_wait_bit_killable`. It read 5.9 GB of local stores in about 5 minutes, then nothing more. Two causes. (1) The pi store of main2 is `/data/c4t/agents/pi/sessions` on that NFS disk (25,887 files). (2) `resolveProject(cwd)` runs `realpath` and `git rev-parse` in the working dir of each session, and many of them are on the NFS disk of main4 (`/data/c4t`, `/data/worktrees`), which answered in 17-25 s per file. Same class as bhd-notes LSL-001.
+- A4.1 `src/uses` gets the project of a session from `useProject(cwd)`. It makes no file-system call on or below a network mount: symlinks are followed one component at a time, and before each step the longest mount point of `/proc/self/mounts` is checked; types `nfs*`, `cifs`, `smb3`, `9p`, `fuse.sshfs`, `autofs` are network (an idle automount shows only `autofs`, and a file call would mount it); two entries with the same mount point: the later one wins. No readable mounts file → every path is local.
+- A4.2 for a path on a network mount the name comes from the path only: `…/worktrees/<a>/<b>[/…]` → `<a>`; `…/worktrees/<a>` → `<a>`; else the last component. A local path keeps `resolveProject` (unchanged; `oas stats` and `oas usage` do not change).
+- A4.4 `discoverStores` + readers: a store whose real path is on or below a network mount is not opened, listed or stat-ed. It is a source with `failed: "on a network disk, not read"`, `oldest: null`, so the page names it in its warnings. Claude `history.jsonl` and hermes profile folders follow the same rule. Reason to skip and not to read it from main4 on behalf of main2: read with the merged code on main4, the 20 files of this window hold 0 uses (117 tool calls, no cmd or skill file; 20 prompts, no name), and pi is not in daily use on main2. A new use there would be missed, and the warning says so.
+- A4.3 memo per cwd. The mounts text and the file calls are parameters for tests.
+- `USES_RULES_VERSION` stays `uses-3`: only the project label is concerned.
+- Acceptance: the scan on main2 ends while the NFS disk is slow, with pi as its only failed source; a later run takes less than 60 s.

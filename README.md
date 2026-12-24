@@ -470,6 +470,7 @@ oas skills --local-only --format json > skills.json
 - **Status:** `used`, `rare`, `never`, `new` (added inside the window) or `undated` (no git history to date it, so never reported as `never`).
 - **How far back:** each harness keeps its own history. `sources[].oldest` is where proven evidence starts: for claude, which deletes old transcripts, the first day of the last run of transcript days without a hole of more than 7 days; for the others, the oldest record, or the file time of a file older than the window. `sources[].typedOldest` (claude) is the oldest prompt history entry: typed prompts go further back than tool calls.
 - **Ledger:** `~/.local/share/oas/uses.sqlite` (mode 0600) holds ids, timestamps, names and paths, no message text. It keeps uses after a harness deletes its transcripts. The first run reads all stores and takes minutes; later runs read only new data.
+- **Network disks:** a store on NFS, SMB, sshfs, 9p or an automount is not read (`sources[].failed` = `on a network disk, not read`), and the project of a session in such a dir is taken from its path.
 - **Peers:** each peer is asked for at least the last 45 days, up to now, and the asked window is applied here. The last answer is kept in `~/.cache/oas/uses/<host>.json` and used when the peer does not answer (`hosts[].state` = `stale`, `savedAt` = where its records end). A kept answer that starts later than asked moves `oldest` to its own start.
 
 ## TUI Reference

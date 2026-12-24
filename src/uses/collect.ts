@@ -11,7 +11,8 @@ import { defaultRunRemote, type RemoteStatsRun } from "../stats/hosts";
 import { defaultStateDir, readLedgerLinks } from "../usage/attribute";
 import { inWindow } from "../usage/window";
 import { defaultUsesPath, openUseLedger } from "./ledger";
-import { discoverStores, READERS } from "./readers";
+import type { MountIo } from "./mounts";
+import { discoverStores, readStore } from "./readers";
 import type { ReadResult } from "./readers-jsonl";
 import type { UseEvent, UseSource, UsesPayload } from "./types";
 import type { OfflineHost } from "./report";
@@ -20,6 +21,8 @@ export interface UsesOpts {
   runRemote?: (host: HostEntry, args: string[]) => Promise<RemoteStatsRun>;
   /** Clock of the remote window (tests). */
   now?: Date;
+  /** Mount table and link calls (tests). */
+  io?: MountIo;
 }
 
 type Window = { since: string; until: string };
@@ -54,13 +57,13 @@ function cut(p: UsesPayload, window: Window): UsesPayload {
 }
 
 /** One payload for this machine: every store read, events of the window from the ledger. */
-export function collectLocalUses(home: string, host: string, window: Window, _opts: UsesOpts = {}): UsesPayload {
+export function collectLocalUses(home: string, host: string, window: Window, opts: UsesOpts = {}): UsesPayload {
   const ledger = openUseLedger(defaultUsesPath(home));
   try {
-    const read = discoverStores(home).map((store) => {
+    const read = discoverStores(home, opts.io).map((store) => {
       let result: ReadResult;
       try {
-        result = READERS[store.agent](store, window.since, ledger);
+        result = readStore(store, window.since, ledger, opts.io);
       } catch (error) {
         result = { oldest: null, failed: (error as Error).message.split("\n")[0] };
       }
