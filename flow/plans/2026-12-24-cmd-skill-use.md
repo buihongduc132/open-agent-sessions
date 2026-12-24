@@ -360,3 +360,11 @@ Details fixed after RED (`49ea2d7`, `d0bd0a82`):
 - Warning of a stale machine: "<host> did not answer: its records end at <savedAt, minutes>".
 
 RED for A3.1-A3.4 by agent A, for A3.5-A3.10 by agent C; GREEN by B and D.
+
+## Amendment A4 (deploy step 3 on main2; protects [U3] and [U4])
+Evidence: the first scan on main2 waited more than 25 minutes in `rpc_wait_bit_killable`. Its stores are local and were read in about 5 minutes (5.9 GB, then no more reads), but `resolveProject(cwd)` runs `realpath` and `git rev-parse` in the working dir of each session, and many of them are on the NFS disk of main4 (`/data/c4t`, `/data/worktrees`), which answered in 17-25 s per file. Same class as bhd-notes LSL-001.
+- A4.1 `src/uses` gets the project of a session from `useProject(cwd)`. It makes no file-system call on or below a network mount: symlinks are followed one component at a time, and before each step the longest mount point of `/proc/self/mounts` is checked; types `nfs*`, `cifs`, `smb3`, `9p`, `fuse.sshfs` are network. No readable mounts file → every path is local.
+- A4.2 for a path on a network mount the name comes from the path only: `…/worktrees/<a>/<b>[/…]` → `<a>`; `…/worktrees/<a>` → `<a>`; else the last component. A local path keeps `resolveProject` (unchanged; `oas stats` and `oas usage` do not change).
+- A4.3 memo per cwd. The mounts text and the file calls are parameters for tests.
+- `USES_RULES_VERSION` stays `uses-3`: only the project label is concerned.
+- Acceptance: the first scan on main2 ends while the NFS disk is slow; a later run takes less than 60 s.
