@@ -351,4 +351,10 @@ No change, with reason:
 - `superpowers.<name>` and names not in the catalog: listed under A3.6.
 - `~/.grok-dev-*` and Paperclip provider stores: test and bot stores outside B5.
 
+Details fixed after RED (`49ea2d7`, `d0bd0a82`):
+- A null `oldest` stays null in the clamp of A3.2. `collectFleetUses` takes `now` for tests. The mtime + first-record rule stays: a file proves only its first and last day.
+- Page data: optional top fields `"machines": ["bhd-main4"]` (all hosts of the report that are live or stale) and `"evidenceNote": "54 stores hold no record"`. A claude profile with typed history only counts as "no record"; a store that failed is shown as failed and is not counted there.
+- `schedule.sh --remove` with nothing installed → exit 0. The timer has `[Install] WantedBy=timers.target`. `--remove` disables before it deletes.
+- Warning of a stale machine: "<host> did not answer: its records end at <savedAt, minutes>".
+
 RED for A3.1-A3.4 by agent A, for A3.5-A3.10 by agent C; GREEN by B and D.
