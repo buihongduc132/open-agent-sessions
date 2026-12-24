@@ -51,7 +51,7 @@ export interface SessionStats {
   tools: Record<string, number> | null;
   /** server -> calls */
   mcp: Record<string, number> | null;
-  /** skill -> calls */
+  /** cmd or skill -> loads (called + read) */
   skills: Record<string, number> | null;
 }
 

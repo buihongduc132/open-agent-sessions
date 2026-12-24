@@ -10,7 +10,7 @@
 
 **Architecture:** `oas skills` reads every session store on a machine, keeps each use in a small local ledger (transcripts are deleted after about 30 days), pulls the other machines over the existing ssh runner, and joins the uses with the catalog of cmds and skills. A generic illustrate kit turns that report into one self-contained heatmap page. A daily job refreshes ledger and page.
 
-**Tech Stack:** Bun + TypeScript + bun:sqlite (`oas`); Python 3 stdlib + vanilla JS (kit); cron; the shared probe server.
+**Tech Stack:** Bun + TypeScript + bun:sqlite (`oas`); Python 3 stdlib + vanilla JS (kit); systemd user timer (A3.10); the shared probe server.
 
 **Spec:** `flow/intentions/2026-12-24-cmd-skill-use.md` (user words) + `src/uses/types.ts` (frozen shapes).
 
@@ -110,7 +110,7 @@ export function discoverStores(home: string): StoreRef[]; // B5 store column, on
 
 **jsonl.ts** `readNewLines(file, state, needles, onRecord): FileState` — state = `{ size, offset, head, tail, sessionId, cwd }` (head / tail = sha1 of the first 4096 bytes and of the 4096 bytes before offset; same rule as usage plan A1.3). Stops at the last full line; an unfinished last line waits for the next run. Head or tail differs → read from 0. Only lines that hold a needle are parsed; `api-request-blob` lines are skipped.
 
-**readers.ts** as Family design. Files with mtime before `since` are not read, but their oldest mtime counts for `oldest`. Record without a timestamp (grok) → `created_at` of `summary.json` beside it, else file mtime; the first value is stored and reused. claude also reads `history.jsonl` next to each store (one per real path) for sessions without a transcript file: `display` → `detectTyped`, plus a leading `/name`. `oldest` = min of the oldest transcript record, history entry and ledger record.
+**readers.ts** as Family design. Files with mtime before `since` are not read, but their oldest mtime counts for `oldest`. Record without a timestamp (grok) → `created_at` of `summary.json` beside it, else file mtime; the first value is stored and reused. claude also reads `history.jsonl` next to each store (one per real path) for sessions without a transcript file: `display` → `detectTyped`, plus a leading `/name`. `oldest`: replaced by A3.1.
 
 **catalog.ts** `loadCatalog(opts?: { home?: string }): CatalogEntry[]` — cmds = top-level `*.md` of `~/.pi/agent/prompts` not starting with `_`; skills = B7. Hermes profile skills, plugin skills and pi package skills are not in the catalog; their uses show under `unlisted`. Family = the `cmd-family/*.yml` that lists the cmd. `addedAt` + `formerNames` from one `git log -M --diff-filter=AR --name-status` per repo: earliest add of that name in any dir; rename pairs with a different name are followed back. History source of an item = the repo of its real path when that repo is not shallow; else the first non-shallow repo `~/Documents/Projects/bhd/<repo name of its origin URL>` with the same origin; else none → `addedAt: null` → status `undated`, never `never`.
 
