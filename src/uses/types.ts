@@ -1,0 +1,123 @@
+/**
+ * Frozen contract for `oas skills` (plan flow/plans/2026-12-24-cmd-skill-use.md).
+ * One record = one use of a cmd-pallet command or a skill inside one agent session.
+ * Metadata only: no prompt, message text, title or secret in any of these shapes.
+ */
+
+export type ItemKind = "cmd" | "skill";
+/** `any` = the record does not say which one; the report resolves it against the catalog. */
+export type RefKind = ItemKind | "any";
+/**
+ * typed  = the user asked for it (slash command, `:cmd-pallet-<name>:`, inject-hook marker)
+ * called = the agent loaded it by name (Skill, skill_view, cmd_get, cmd_palette read/run, `cmd-pallet read|get|run`)
+ * read   = the agent opened its file (Read tool, cat / sed -n / head ...)
+ * edit   = the agent wrote its file (NOT a use)
+ * scan   = one tool call that opens more than SCAN_LIMIT items (an audit, NOT a use)
+ */
+export type UseHow = "typed" | "called" | "read" | "edit" | "scan";
+export const USE_HOWS: readonly UseHow[] = ["typed", "called", "read"];
+export const SCAN_LIMIT = 10;
+
+export interface UseRef {
+  kind: RefKind;
+  name: string;
+  how: UseHow;
+}
+
+export interface UseEvent extends UseRef {
+  host: string;
+  agent: string;
+  alias: string;
+  sessionId: string;
+  /** ISO, never null: records without a timestamp take the file mtime. */
+  ts: string;
+  project: string | null;
+}
+
+export interface UseSource {
+  host: string;
+  /** `<agent>:<alias>` */
+  source: string;
+  /** Oldest record this host can prove for this source (transcripts, prompt history or ledger). null = none. */
+  oldest: string | null;
+  /** Events of this source in the window (all hows). */
+  events: number;
+  /** Non-null = store unreadable; events then come from the ledger only. */
+  failed: string | null;
+}
+
+/** `oas skills --local-only --format events` output (remote pull shape). */
+export interface UsesPayload {
+  host: string;
+  window: { since: string; until: string };
+  events: UseEvent[];
+  sources: UseSource[];
+  /** [sessionId, "channel:thread_ts"] from local app ledgers, oldest first. */
+  links: [string, string][];
+}
+
+export interface CatalogEntry {
+  kind: ItemKind;
+  name: string;
+  description: string;
+  family: string | null;
+  /** Description starts with "LEGACY". */
+  legacy: boolean;
+  /** ISO date of the first commit that added the file; null = unknown. */
+  addedAt: string | null;
+  path: string;
+}
+
+/**
+ * used  = 3 or more sessions · rare = 1 or 2 sessions
+ * never = 0 sessions and added before the window (or addedAt unknown) · new = 0 sessions, added inside the window
+ */
+export type ItemStatus = "used" | "rare" | "never" | "new";
+export const RARE_MAX_SESSIONS = 2;
+
+export interface ReportItem extends CatalogEntry {
+  sessions: number;
+  uses: number;
+  lastUsed: string | null;
+  status: ItemStatus;
+}
+
+/** One item in one session on one UTC day. */
+export interface UseRow {
+  kind: ItemKind;
+  name: string;
+  host: string;
+  agent: string;
+  alias: string;
+  sessionId: string;
+  project: string | null;
+  /** "channel:thread_ts" of the Slack thread that owns the session, when known. */
+  thread: string | null;
+  /** YYYY-MM-DD (UTC) */
+  day: string;
+  typed: number;
+  called: number;
+  read: number;
+  last: string;
+}
+
+export interface SkillsReport {
+  window: { since: string; until: string };
+  generatedAt: string;
+  hosts: { name: string; state: "live" | "offline"; error?: string }[];
+  sources: UseSource[];
+  /** Every catalog entry (after --kind), most sessions first, then name. */
+  items: ReportItem[];
+  rows: UseRow[];
+  /** Used names that are in no catalog (deleted items, plugin skills, built-in slash commands). */
+  unlisted: { name: string; sessions: number; uses: number; lastUsed: string }[];
+  /** Records left out of the counts. */
+  excluded: { edit: number; scan: number; maintenance: number; duplicate: number };
+}
+
+export const SKILLS_FORMATS = ["json", "text", "events"] as const;
+export type SkillsFormat = (typeof SKILLS_FORMATS)[number];
+export const DEFAULT_SKILLS_SINCE = "45d";
+export const SKILLS_EXIT_OK = 0;
+export const SKILLS_EXIT_FAILURE = 1;
+export const SKILLS_EXIT_ARG = 2;
