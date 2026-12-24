@@ -368,3 +368,43 @@ export function quotaFile(path: string): string {
   );
 }
 export { RESET_5H, RESET_7D };
+
+// ------------------------------------------------------------------ zcode
+export interface ZcodeRow {
+  id: string;
+  session: string;
+  /** ms epoch */
+  started: number;
+  completed: number | null;
+  input: number;
+  output: number;
+  reasoning?: number;
+  cacheWrite?: number;
+  cacheRead?: number;
+  provider?: string;
+  model?: string;
+}
+
+/** `message` / `part` stay empty; they exist so createZcodeAdapter accepts the schema. */
+export function zcodeDb(path: string, rows: ZcodeRow[], directory = "/nonexistent-oas/proj-zeta"): string {
+  mkdirSync(dirname(path), { recursive: true });
+  const db = new Database(path);
+  db.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER,
+    time_archived INTEGER, task_type TEXT, parent_id TEXT)`);
+  db.exec("CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)");
+  db.exec("CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, data TEXT)");
+  db.exec(`CREATE TABLE model_usage (id TEXT PRIMARY KEY, session_id TEXT, provider_id TEXT, model_id TEXT, started_at INTEGER,
+    completed_at INTEGER, input_tokens INTEGER, output_tokens INTEGER, reasoning_tokens INTEGER,
+    cache_creation_input_tokens INTEGER, cache_read_input_tokens INTEGER, error_message TEXT)`);
+  for (const id of new Set(rows.map((r) => r.session))) {
+    db.run("INSERT INTO session VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL)", [id, directory, LEAK, Date.parse(IN), Date.parse(IN)]);
+  }
+  for (const r of rows) {
+    db.run("INSERT INTO model_usage VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      r.id, r.session, r.provider ?? "account:zai-individual-coding-plan", r.model ?? "glm-test", r.started, r.completed,
+      r.input, r.output, r.reasoning ?? 0, r.cacheWrite ?? 0, r.cacheRead ?? 0, LEAK,
+    ]);
+  }
+  db.close();
+  return path;
+}
