@@ -289,15 +289,15 @@ Comparison of (harness, session, item) for 2026-11-09 … 2026-12-24, `oas` at `
 | W | use after 12:00 UTC, outside the counter window | 25 | no change |
 | K1 | skill read from a project copy or from the repo checkout (counter wants a home path) | about 60 | no change: it is the same item (D2) |
 | K2 | `skill_view` that answered "Ambiguous skill name" | 11 | no change: the agent asked for the item |
-| K4 | codex reads through a JavaScript `.map` over a list of paths, or `remote_desktop_commander_start_process` | a few | no change: no literal shell command |
+| K4 | codex reads through a JavaScript `.map` over a list of paths, or `remote_desktop_commander_start_process` | a few | no change: not a literal path, or not a D3 shell tool |
 | K3 | read of an item the same session edited; loose name in a quoted plan | rest | no change: D6, D8 |
 
 - A2.1 (D3) `for V in W…; do BODY; done`: BODY is read once per word, words after substitution and brace expansion. A word with `$(`, a backtick, `*` or an unknown variable is skipped. Limits: 50 words per loop, 200 body runs per command. D4 (more than SCAN_LIMIT items in one tool call → `scan`) applies after that. Works with newlines instead of `;`, with an assignment in BODY (`p=…/$s/SKILL.md; head -9 "$p"`), in `[ -f $f ] && sed -n …`, and for a nested name (`planning/references/x` → `planning`).
 - A2.2 (D2) `.gemini/agy-cmd-skills/<name>/SKILL.md` → cmd `<name>`. `.claude*/commands/pi/<name>.md` and `.codex*/prompts/<name>.md` → cmd `<name>`.
-- A2.3 (readers) `history.jsonl` rows are looked at for every session. A row counts only when the ledger has no typed use of that item in that session from another file.
+- A2.3 (readers) `history.jsonl` rows are looked at for every session. The rule is applied in `events()`, so read order does not matter: a history row is dropped when the ledger has a typed use of the same name in that session from another file.
 - A2.4 (D3) `ssh [options] HOST COMMAND…` → COMMAND is read like `bash -c`.
 - A2.5 (codex reader) first line has `payload.subagent_history_start_ordinal` = N → records with `ordinal` < N are copies and do not count.
-- A2.6 (claude only) the reader stores the record `uuid` with each event (`events.uuid`, null for every other harness); `files` gets `born` (file birth time at the first commit). `events()`: claude events with the same uuid, kind, name and how in more than one session are one record copied by a fork; the session whose file was born first keeps it (tie or no birth time → smallest session id). Two sessions with the same time and different uuids both stay. The uuid is not in any output.
+- A2.6 (claude only) the reader stores the record `uuid` with each event (`events.uuid`, null for every other harness); `files` gets `born` (file birth time at the first commit). `events()`: claude events with the same uuid, kind, name and how in more than one session are one record copied by a fork; the session whose file was born first keeps it (tie or no birth time → smallest session id). Two sessions with the same time and different uuids both stay. A null uuid is never merged. The uuid is not in any output.
 - A2.6b `openUseLedger` adds the missing columns to a ledger with the old schema (`ALTER TABLE … ADD COLUMN`).
 - A2.7 `BUILTIN_SLASH` also holds `goal` and `loop`. `USES_RULES_VERSION` → `uses-2`.
 - A2.8 test only: a file with the same size and mtime is not opened again (`4ea87ea`).
