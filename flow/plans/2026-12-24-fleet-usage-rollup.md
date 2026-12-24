@@ -23,49 +23,34 @@ agy options: 1 direct adapters, 2 live external joins, 3 snapshot-in aggregator.
 ## Contract (frozen before RED)
 New module `src/usage/` (no edits to god files except 1 dispatch block in `bin/oas`).
 
-`src/usage/types.ts`
-```ts
-export type UsageAxis = "host" | "provider" | "model" | "project" | "ticket" | "topic";
-export const USAGE_AXES: readonly UsageAxis[];            // order above
-export interface UsageEvent {
-  host: string; agent: string; alias: string; sessionId: string;
-  requestId: string | null;   // provider request/message id; null = session-level total
-  ts: string | null;          // ISO
-  provider: string | null; model: string | null; project: string | null;
-  input: number | null;       // non-cached input
-  output: number | null;      // visible output, reasoning EXCLUDED
-  cacheRead: number | null; cacheWrite: number | null;
-  reasoning: number | null;
-  totalOnly: number | null;   // set only when the source gives a total without kinds (then the kinds are null)
-  measuredUsd: number | null; // cost reported by the agent itself (> 0 only)
-}
-export interface UsagePayload {  // `oas usage --local-only --format events` (remote pull shape)
-  host: string; events: UsageEvent[]; links: [string, string][]; quota: QuotaSnapshot | null;
-}
-export interface QuotaWindow { host: string; provider: string; source: string; account: string | null;
-  window: "5h" | "7d" | string; leftPct: number | null; resetAt: string | null; observedAt: string | null; stale: boolean; }
-export interface QuotaSnapshot { host: string; capturedAt: string | null; path: string; windows: QuotaWindow[]; unavailable: Record<string, number>; }
-export interface TokenSums { input: number; output: number; cacheRead: number; cacheWrite: number; reasoning: number; totalOnly: number; total: number; }
-export interface CostSums { measuredUsd: number; estimatedUsd: number; unpricedTokens: number; unpricedEvents: number; }
-export interface UsageGroup { key: Partial<Record<UsageAxis, string>>; events: number; sessions: number; tokens: TokenSums; cost: CostSums; }
-export interface UsageReport {
-  window: { since: string; until: string }; generatedAt: string; groupBy: UsageAxis[];
-  groups: UsageGroup[]; totals: UsageGroup;      // totals.key = {}
-  unattributed: Record<"project" | "ticket" | "topic", number>; // tokens with null axis value
-  reconcile: { sourceEvents: number; duplicatesRemoved: number; outOfWindow: number; undated: number; keptEvents: number;
-               keptTokens: number; groupTokens: number; ok: boolean };
-  hosts: { name: string; state: "live" | "offline"; error?: string }[];
-  quota: { snapshots: QuotaSnapshot[]; unavailableHosts: string[] };
-}
-```
-Rules (rev 2, after @V REJECT a15e4973892f65e44):
+Types: **`src/usage/types.ts` (committed with this plan, frozen)** — UsageEvent (granularity, cacheWrite1h), SourceTotal (raw / superseded / outOfWindow / undated / shipped / failed), UsagePayload, QuotaWindow, QuotaSnapshot, BoardSnapshot, TokenSums (sessionLevel), CostSums, UsageGroup, MissingRate, ReconcileSource, UsageReport (missingRates, attribution, reconcile.failedSources/complete), UsageArgError, exit codes.
+
+Module API (frozen; RED imports exactly these):
+- `src/usage/window.ts`: `parseUsageWindow(opts: {since?: string; until?: string}, now: Date): {since: string; until: string}` — ISO or `<n>m|h|d`; default since = now-7d, until = now; bad → `UsageArgError(token)`; since > until → UsageArgError.
+- `src/usage/extract.ts` (each returns `{ events: UsageEvent[]; source: SourceTotal }`, window applied at source to request-level events only, session-level unfiltered; never throws — failure sets `source.failed`):
+  - `extractClaudeUsage(files: string[], ctx: ExtractCtx)`
+  - `extractCodexUsage(dbPath: string, ctx: ExtractCtx)` (threads table; rollout token_count when the rollout file exists, else session-level totalOnly)
+  - `extractOpencodeUsage(dbPath: string, ctx: ExtractCtx)`
+  - `extractPiUsage(files: string[], ctx: ExtractCtx)`
+  - `extractHermesUsage(dbPath: string, ctx: ExtractCtx)`
+  - `statsRowsToUsage(rows: AdapterSessionStats[], ctx: ExtractCtx)` (fallback, session-level)
+  - `type ExtractCtx = { host: string; agent: string; alias: string; window: {since: string; until: string} }`
+- `src/usage/dedupe.ts`: `dedupeEvents(events: UsageEvent[]): { kept: UsageEvent[]; removed: UsageEvent[] }`
+- `src/usage/attribute.ts`: `readLedgerLinks(stateDir: string): { links: [string, string][]; files: number }` (globs `<stateDir>/app-*/ledger.sqlite3`); `readBoardSnapshot(path: string): BoardSnapshot | null`; `attributeTicket(sessionId, linksBySession: Map<string,string[]>, board: BoardSnapshot | null): { ticket: string | null; topic: string | null }`
+- `src/usage/price.ts`: `loadPrices(): PriceTable` (vendored); `priceEvent(ev: UsageEvent, prices: PriceTable): { usd: number | null; missingKeys: string[] }`
+- `src/usage/quota.ts`: `readQuotaSnapshot(path: string, host: string): QuotaSnapshot | null`
+- `src/usage/rollup.ts`: `buildUsageReport(input: { payloads: UsagePayload[]; offline: {name: string; error: string}[]; groupBy: UsageAxis[]; window: {since: string; until: string}; board: BoardSnapshot | null; boardPath: string; prices: PriceTable; generatedAt: string }): UsageReport` (pure)
+- `src/usage/collect.ts`: `collectLocalUsage(registry, host, window, opts?: { stateDir?: string; quotaPath?: string }): UsagePayload`; `collectFleetUsage(config, registry, window, opts?: { runRemote?; stateDir?; quotaPath? }): Promise<{ payloads: UsagePayload[]; offline: {name: string; error: string}[] }>`
+- `src/cli/usage.ts`: `parseUsageArgs(opts): {groupBy, window-opts, format, localOnly, boardPath, quotaPath}`; `runUsage(argv, io?: {out, err}, deps?: { now?: Date; collect?: () => Promise<{payloads, offline}>; boardPath?: string }): Promise<number>`; `formatUsageText(r: UsageReport): string`.
+
+Rules (rev 3, after @V REJECT a15e4973892f65e44 x2):
 - R1 total = input + output + cacheRead + cacheWrite + reasoning + totalOnly. `cacheWrite1h` is a subset of cacheWrite (pricing only).
-- R2 Granularity: every event has `granularity: "request" | "session"`. Request-level sources: claude (per `message.id`: `input_tokens`, `output_tokens - output_tokens_details.thinking_tokens`, reasoning = thinking_tokens, cache read/creation, cacheWrite1h = `cache_creation.ephemeral_1h_input_tokens`); codex rollout `event_msg/token_count` (per-turn delta of cumulative `total_token_usage`: input = input_tokens - cached_input_tokens, cacheRead = cached, cacheWrite = cache_write_input_tokens, output = output_tokens - reasoning_output_tokens, reasoning; ts = record timestamp; requestId = `${sessionId}#${turnIndex}`); opencode assistant message rows (`tokens.*`, `cost`, `providerID`, `modelID`, requestId = message id); pi assistant messages (`usage.*`, `usage.cost.total`, `message.provider`, requestId = `message.responseId` when set else `${sessionId}#${entry id}`). Session-level sources (flagged): hermes (`input/output/cache_read/cache_write/reasoning_tokens`, `billing_provider`, measured = `actual_cost_usd`), codex threads without a token_count rollout (`totalOnly = tokens_used`), and every other agent via `getSessionStats` (`totalOnly` when no kinds). Session-level ts = ended ?? started.
+- R2 Granularity: every event has `granularity: "request" | "session"`. Request-level sources: claude (per `message.id`: `input_tokens`, `output_tokens - output_tokens_details.thinking_tokens`, reasoning = thinking_tokens, cache read/creation, cacheWrite1h = `cache_creation.ephemeral_1h_input_tokens`); codex rollout `event_msg/token_count` (per-turn delta of cumulative `total_token_usage`: input = input_tokens - cached_input_tokens, cacheRead = cached, cacheWrite = cache_write_input_tokens, output = output_tokens - reasoning_output_tokens, reasoning; ts = record timestamp; requestId = `${sessionId}#${turnIndex}`); opencode assistant message rows (`tokens.*`, `cost`, `providerID`, `modelID`, requestId = message id); pi assistant messages (`usage.*`, `usage.cost.total`, `message.provider`, requestId = `message.responseId` when set else `${sessionId}#${entry id}`). Session-level sources (flagged): hermes (`input`, `output = output_tokens - reasoning_tokens` clamped >= 0 since hermes output includes reasoning, `cache_read`, `cache_write`, `reasoning_tokens`, `billing_provider`, measured = `actual_cost_usd`), codex threads without a token_count rollout (`totalOnly = tokens_used`), and every other agent via `getSessionStats` (`totalOnly` when no kinds). Session-level ts = ended ?? started.
 - R2b Window honesty: session-level events are windowed by ts but reported separately: every TokenSums gets `sessionLevel` (tokens from session-level events); text output marks them `~`. Never pro-rated.
 - R3 provider: event provider if the source gives it, else by agent (claude→anthropic, codex→openai, gemini/antigravity→google, grok→xai), else null.
-- R4 Dedup (`dedupeEvents`): request-level key = `${agent}|${requestId}` (claude message ids and opencode/pi-response ids are global; pi fallback and codex ids are session-scoped by construction). Session-level key = `${agent}|${sessionId}`. On collision keep the copy with the largest total (most complete); tie → earliest ts, then lexical host/alias. Removed copies → `duplicatesRemoved` + their tokens.
-- R5 Window: `--since`/`--until` ISO or relative (`30m`,`24h`,`7d`); default since 7d, until now. Remote hosts filter by window themselves and send their own source accounting.
-- R5b Source accounting (non-circular reconcile): each extractor run produces per `host/agent:alias` a `SourceTotal { events, tokens, measuredUsd, failed: string|null }` computed from the raw source rows BEFORE any dedup/window, independent of the rollup path (extractor sums the store values directly; e.g. claude sums usage records, hermes sums the sessions columns). Remote payload carries its SourceTotals computed on the remote. Rollup reconcile per source key and overall: `source.tokens = duplicateTokens + outOfWindowTokens + undatedTokens + keptTokens` and same for events and measuredUsd; `ok` = all identities hold AND sum(groups) = totals. Failed adapters/stores and offline hosts listed in `reconcile.failedSources`; `ok` stays true only about what was read, and `complete` = ok AND no failed sources.
+- R4 Dedup (`dedupeEvents`): request-level key = `${agent}|${requestId}` (claude message ids and opencode/pi-response ids are global; pi fallback and codex ids are session-scoped by construction). Session-level key = `${agent}|${sessionId}`. On collision keep the copy with the largest total (most complete); tie → earliest ts, then lexical host/alias. Cross-granularity: a session-level event is removed when any request-level event exists for the same `${agent}|${sessionId}` (any host). Removed copies → per-source `duplicates` bucket.
+- R5 Window: `--since`/`--until` ISO or relative (`30m`,`24h`,`7d`); default since 7d, until now. At source (local or remote) only request-level events are window-filtered (identical copies share ts, so pre-dedup filtering is safe) and the dropped amounts go to `outOfWindow` / `undated`. Session-level events ship unfiltered; the rollup dedups first, then windows them (`rollupOutOfWindow` / `rollupUndated`).
+- R5b Source accounting (non-circular): `SourceTotal.raw` = every usage record read from the store (claude: every assistant usage record including stream repeats; codex: every token_count delta + every no-rollout thread; hermes/opencode/pi: every row/message; fallback: every stats row). `superseded` = claude stream repeats (raw minus last record per message.id inside a file). Reconcile per source: `raw = superseded + outOfWindow + undated + duplicates + rollupOutOfWindow + rollupUndated + kept` on events, tokens and measuredUsd (|Δ| < 1e-6 for USD). Overall `ok` = every source ok AND kept.tokens = sum(group tokens) = totals.tokens.total. Failed stores / offline hosts in `failedSources`; `complete` = ok AND none failed.
 - R6 Ticket/topic: sessionId → first ledger thread `channel:thread_ts` (ledger links shipped from each host); ticket = board `ticket_no` of that thread if in the board snapshot else the thread key; topic = first sorted `topic:*` tag (no tag → null). One event = one ticket, one topic (exact sums). Report `attribution: { ledgerLinks, ledgerFiles, boardPath, boardCapturedAt, boardAvailable }`; missing ledger or board → stderr warning line + field false/null.
 - R6b Board refresh: `scripts/usage/pull-board.sh` writes `~/.cache/oas/board-snapshot.json` = `{capturedAt, url, threads:{id:{ticket, topics}}}` (only ids, ticket numbers, topic tag names — no text) atomically, mode 0600; installed as cron `*/30` (marker `# oas-board`) by `ops/deploy/oas-board-schedule.sh` on bhd-main2.
 - R7 Unattributed rows preserved: a null axis value groups under `"unattributed"`; never dropped; `unattributed` reports their tokens per axis.
@@ -82,11 +67,15 @@ Files:
 - Docs: `USAGE.md` section `oas usage`.
 
 ## Tasks
-1. RED (agent A, separate): `test/usage/` with hand-computed expected totals — claude duplicated session on 2 hosts + streamed retry (same message.id) + thinking split; codex rollout token_count deltas (input minus cached, output minus reasoning) and no-rollout totalOnly; hermes reasoning + actual cost; stale mirror (older smaller copy of a session-level row on another host) deduped to the larger; pi entry ids colliding across 2 different sessions NOT deduped; quota pools with paired fields → no duplicate windows; reconcile identity by tokens/events/measuredUsd per source incl. a failed source (complete=false); missing cost (unknown model) listed in missingRates; 1h cache-write rate; session-level tokens flagged; attribution via fixture ledger sqlite + board snapshot, missing board → warning + boardAvailable false; unattributed preserved; CLI arg errors exit 2; text output has reconcile line; no fixture prompt/secret string in output; fleet offline host. Commit RED.
+1. RED (agent A, separate): `test/usage/` with hand-computed expected totals — claude duplicated session on 2 hosts + streamed retry (same message.id) + thinking split; codex rollout token_count deltas (input minus cached, output minus reasoning) and no-rollout totalOnly; hermes reasoning subtracted from output + actual cost; claude stream repeats counted in `superseded` and reconcile ok; remote payload with out-of-window request rows + unfiltered session rows reconciles; codex mirror with rollout on host A and without on host B counted once; stale mirror (older smaller copy of a session-level row on another host) deduped to the larger; pi entry ids colliding across 2 different sessions NOT deduped; quota pools with paired fields → no duplicate windows; reconcile identity by tokens/events/measuredUsd per source incl. a failed source (complete=false); missing cost (unknown model) listed in missingRates; 1h cache-write rate; session-level tokens flagged; attribution via fixture ledger sqlite + board snapshot, missing board → warning + boardAvailable false; unattributed preserved; CLI arg errors exit 2; text output has reconcile line; no fixture prompt/secret string in output; fleet offline host. Commit RED.
 2. GREEN (agent B = me, different from A): implement files above until RED passes; full suite in pueue (`oas:test`, ≤4 parallel).
 3. @V on work.
 4. Merge to main via PR, rerun tests on main.
-5. Deploy from a clean worktree at origin/main: `ops/deploy/oas-host.sh bhd-main2` and `ops/deploy/oas-host.sh bhd-main4` (separate `~/.oas` install on main4, sha check each); main2's managed hosts block points main4 to `~/.oas/bin/oas` (oas-host.sh step 4). Then `ops/deploy/oas-board-schedule.sh bhd-main2` + one manual run. Shared primary checkout untouched.
+5. Deploy from a clean worktree at origin/main (hub = bhd-main2, peers main4 + pad1):
+   a. main2: `ops/deploy/oas-host.sh bhd-main2` is NOT used (its step 4 rewrites peer blocks). Instead `ssh bhd-main2 'OAS_INSTALL_DIR=$HOME/.oas OAS_BIN_DIR=$HOME/.oas/bin bash -s' < scripts/install.sh`, then `~/.oas/bin/oas --version` sha = origin/main.
+   b. main4 and pad1: same install.sh line (main4 locally, pad1 over ssh) into `~/.oas`; sha check each. Shared primary checkout and `~/.local/bin/oas` untouched.
+   c. `ops/deploy/oas-hosts-config.sh` gains repeatable `--peer NAME --peer-ssh DEST --peer-oas ABS` groups (backward compatible with one group); run `--ssh bhd-main2 --peer main4 --peer-ssh bhd-main4 --peer-oas /home/bhd/.oas/bin/oas --peer pad1 --peer-ssh bhd-pad1 --peer-oas /home/bhd/.oas/bin/oas`. main4's own block untouched.
+   d. `ops/deploy/oas-board-schedule.sh bhd-main2` + one manual run of the board pull.
 6. Live proof on bhd-main2: `~/.oas/bin/oas usage --since 24h --group-by host,provider --format text` and `--group-by project,ticket` JSON; show reconcile ok, quota windows with capturedAt, unavailable hosts.
 
 ## DONE / acceptance
@@ -96,7 +85,7 @@ Files:
 - A4 [U5] quota windows 5h/7d with resetAt, capturedAt; offline host and snapshot-less hosts listed.
 - A5 [U6] reconcile.ok true on fixture and on live run.
 - A6 [U7] no prompt/secret text in output (test).
-- A7 merged to main, deployed bhd-main2 + bhd-main4 sha = origin/main, board cron on main2, live proof posted with main4 live, ticket/topic non-empty, boardCapturedAt and quota capturedAt within 30 min.
+- A7 merged to main, deployed bhd-main2 + bhd-main4 + bhd-pad1 sha = origin/main, board cron on main2, live proof posted with main4 and pad1 live, ticket/topic non-empty, boardCapturedAt and quota capturedAt within 30 min.
 
 ## Failure modes
 - F1 claude store huge → per-file event cache (rowcache keyed by fingerprint) + skip files with mtime < since.
@@ -112,4 +101,5 @@ Files:
 
 ## Signoff
 - @V plan rev1: REJECT (a15e4973892f65e44, 10 defects) → rev2 addresses all 10
-- @V plan rev2: pending
+- @V plan rev2: REJECT (6 defects: frozen types, claude stream repeats in reconcile, remote window identity, hermes reasoning double count, codex cross-granularity mirror, main4 deploy) → rev3 addresses all 6
+- @V plan rev3: pending
