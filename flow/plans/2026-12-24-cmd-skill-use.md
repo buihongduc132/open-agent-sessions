@@ -273,3 +273,29 @@ gate §3 (new code): no copy (ledger above, RT1, RT2), no god file (Refactor pla
 - A1.3 `<command-name>x` and a leading `/x` without `pi:` give kind `any`, so a typed `/<skill-name>` counts for the skill; when both catalogs have the name, typed → cmd (unchanged report rule).
 - A1.4 claude `attachment` of type `queued_command` (a prompt sent while the agent works) is typed text (B5 claude row) only when `attachment.isMeta` is not set and the record is not `isSidechain`; same D8 exclusions.
 - RED for A1.1-A1.4 by agent A before GREEN.
+
+## Amendment A2 (result of Task 6, live run on main4; all protect [U3] and [U4])
+Comparison of (harness, session, item) for 2026-11-09 … 2026-12-24, `oas` at `4ea87ea` against the independent counter: both 5,187, only counter 925, only `oas` 281.
+
+| # | cause | size | decision |
+|---|---|---|---|
+| M1 | read in a shell loop `for s in a b c; do cat …/$s/SKILL.md; done` (codex, claude) | about 860 missed | A2.1 |
+| M2 | agy reads `~/.gemini/agy-cmd-skills/<name>/SKILL.md`, a generated copy of a cmd | 29 missed | A2.2 |
+| M3 | typed prompt in `history.jsonl` of a session that has a transcript without it | 4 missed | A2.3 |
+| M4 | `ssh HOST 'cat …/x.md'` | 4 missed | A2.4 |
+| F1 | codex sub-agent rollout starts with a copy of the parent thread | about 127 false | A2.5 |
+| F2 | forked claude session starts with copies of the old records | 31 false | A2.6 |
+| W | use after 12:00 UTC, outside the counter window | 25 | no change |
+| K1 | skill read from a project copy or from the repo checkout (counter wants a home path) | about 60 | no change: it is the same item (D2) |
+| K2 | `skill_view` that answered "Ambiguous skill name" | 11 | no change: the agent asked for the item |
+| K3 | read of an item the same session edited; loose name in a quoted plan | rest | no change: D6, D8 |
+
+- A2.1 (D3) `for V in W…; do BODY; done`: BODY is read once per word, words after substitution and brace expansion. A word with `$(`, a backtick, `*` or an unknown variable is skipped. Limits: 50 words per loop, 200 body runs per command. D4 (more than SCAN_LIMIT items in one tool call → `scan`) applies after that. Works with newlines instead of `;`, with an assignment in BODY (`p=…/$s/SKILL.md; head -9 "$p"`), in `[ -f $f ] && sed -n …`, and for a nested name (`planning/references/x` → `planning`).
+- A2.2 (D2) `.gemini/agy-cmd-skills/<name>/SKILL.md` → cmd `<name>`. `.claude*/commands/pi/<name>.md` and `.codex*/prompts/<name>.md` → cmd `<name>`.
+- A2.3 (readers) `history.jsonl` rows count for every session. D5 merges the row with the transcript record of the same prompt.
+- A2.4 (D3) `ssh [options] HOST COMMAND…` → COMMAND is read like `bash -c`.
+- A2.5 (codex reader) first line has `payload.subagent_history_start_ordinal` = N → records with `ordinal` < N are copies and do not count.
+- A2.6 (ledger) `files` gets a column `born` (file birth time at the first commit). `events()`: records of one agent with the same millisecond, kind, name and how in more than one session are one record copied by a fork; the session whose file was born first keeps it (tie or no birth time → smallest session id).
+- A2.7 `BUILTIN_SLASH` also holds `goal` and `loop`. `USES_RULES_VERSION` → `uses-2`.
+- A2.8 test only: a file with the same size and mtime is not opened again (`4ea87ea`).
+- RED by agent A, GREEN by agent B, then the same comparison again: every remaining difference must be in W, K1, K2 or K3, else this step repeats.
