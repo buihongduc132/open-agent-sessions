@@ -1,4 +1,5 @@
 import { readFileSync, readdirSync } from "node:fs";
+import { extractAntigravityUsage } from "../usage/extract";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createLabel } from "./label";
@@ -80,6 +81,8 @@ function buildAntigravityAdapter(
 
   return {
     version: "1.0.0",
+    getUsage: (window) =>
+      extractAntigravityUsage(resolveAntigravityPath(entry, options), { host: "", agent: entry.agent, alias: entry.alias, window }),
     listSessions: () => {
       const label = createLabel(entry);
       try {

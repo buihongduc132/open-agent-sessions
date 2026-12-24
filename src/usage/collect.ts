@@ -167,6 +167,46 @@ export function discoverClaudeStores(
   return out;
 }
 
+/**
+ * Every `<home>/.gemini/antigravity*` dir holding `brain/` as an antigravity entry to APPEND (alias = dir name),
+ * one per real path, skipping real paths already configured (a configured entry without `path` = `.gemini/antigravity`).
+ */
+export function discoverAntigravityStores(
+  home: string,
+  config: Config,
+): { agent: "antigravity"; alias: string; enabled: true; path: string }[] {
+  const real = (p: string): string | null => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return null;
+    }
+  };
+  const gemini = join(home, ".gemini");
+  const seen = new Set<string>();
+  for (const a of config.agents) {
+    if (a.agent !== "antigravity") continue;
+    const r = real((a as { path?: string }).path ?? join(gemini, "antigravity"));
+    if (r) seen.add(r);
+  }
+  let dirs: string[] = [];
+  try {
+    dirs = readdirSync(gemini).filter((d) => d.startsWith("antigravity")).sort();
+  } catch {
+    return [];
+  }
+  const out: { agent: "antigravity"; alias: string; enabled: true; path: string }[] = [];
+  for (const d of dirs) {
+    const path = join(gemini, d);
+    if (!existsSync(join(path, "brain"))) continue;
+    const r = real(path);
+    if (!r || seen.has(r)) continue;
+    seen.add(r);
+    out.push({ agent: "antigravity", alias: d, enabled: true, path });
+  }
+  return out;
+}
+
 /** Stats runtime plus every discovered claude store (aliases made unique against configured ones). */
 export function loadUsageRuntime(
   cwd: string = process.cwd(),
@@ -179,12 +219,19 @@ export function loadUsageRuntime(
   const noConfig = !searched.some((p) => existsSync(p)) && existsSync(bundled);
   const base = loadStatsConfig(noConfig ? dirname(bundled) : cwd, home);
   const taken = new Set(base.agents.filter((a) => a.agent === "claude").map((a) => a.alias));
-  const extra = discoverClaudeStores(home, base).map((e) => {
+  const extra: Config["agents"] = discoverClaudeStores(home, base).map((e) => {
     let alias = e.alias;
     while (taken.has(alias)) alias = `${alias}-store`;
     taken.add(alias);
     return { ...e, alias };
   });
+  const takenAgy = new Set(base.agents.filter((a) => a.agent === "antigravity").map((a) => a.alias));
+  for (const e of discoverAntigravityStores(home, base)) {
+    let alias = e.alias;
+    while (takenAgy.has(alias)) alias = `${alias}-store`;
+    takenAgy.add(alias);
+    extra.push({ ...e, alias });
+  }
   const config = { ...base, agents: [...base.agents, ...extra] } as Config;
   return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
 }
