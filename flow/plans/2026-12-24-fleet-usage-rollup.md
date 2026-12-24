@@ -127,3 +127,10 @@ Files:
 - A2.3 Adapters gemini + antigravity expose `getUsage` over their resolved root.
 - A2.4 `discoverAntigravityStores(home, config)` (collect.ts): every `<home>/.gemini/antigravity*` dir holding `brain/` → `{agent:"antigravity", alias:<dir name>, enabled:true, path}` to APPEND, skipping real paths already configured (a configured antigravity entry without `path` = `<home>/.gemini/antigravity`). `loadUsageRuntime` appends them.
 - RED for A2.1-A2.4 by a separate agent before GREEN.
+
+## Amendment A3 (after @V work review REJECT of d3af2d8, agent a15e4973892f65e44: hermes profile DBs unread; main4 7d main DB ~221M vs profiles +408M, main2 main DB 0 vs profiles 78M)
+- A3.1 hermes factory (`src/core/agent-factories.ts`) passes a configured `path` (leading `~` expanded to home) as `dbPath`; no `path` = `~/.hermes/state.db` (unchanged).
+- A3.2 `discoverHermesStores(home, config)` (collect.ts): every `<home>/.hermes/profiles/<name>/state.db` file → `{agent:"hermes", alias:"hermes-<name>", enabled:true, path}` to APPEND, sorted by name, one per real path, skipping real paths already configured (a configured hermes entry without `path` = `<home>/.hermes/state.db`). `loadUsageRuntime` appends them; alias clash → `-store` suffix (same as claude/agy).
+- A3.3 A broken profile DB (not SQLite / wrong schema) → its source in `failedSources`; other profiles still counted.
+- A3.4 A session present in the main DB and in a profile DB (mirror) is counted once (existing `hermes|sessionId` dedup); `duplicates` reflects it; reconcile ok.
+- RED for A3.1-A3.4 by a separate agent before GREEN.
