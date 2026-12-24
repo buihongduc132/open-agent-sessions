@@ -5,7 +5,7 @@
  */
 import { Database } from "bun:sqlite";
 import { spyOn } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Amount, SourceTotal, UsageEvent, UsagePayload } from "../../src/usage/types";
@@ -407,4 +407,91 @@ export function zcodeDb(path: string, rows: ZcodeRow[], directory = "/nonexisten
   }
   db.close();
   return path;
+}
+
+// ------------------------------------------------------------------ antigravity
+/** Set a file's mtime (extractors skip files last written before `since`). */
+export function touch(path: string, iso = IN): string {
+  utimesSync(path, new Date(iso), new Date(iso));
+  return path;
+}
+
+export interface AgyStep {
+  step: number; ts?: string; model?: string;
+  input: number; output: number; cacheRead?: number; cacheWrite?: number;
+}
+
+/** A token-bearing transcript line, shaped like a real agy PLANNER_RESPONSE (counters are top level). */
+export function agyStep(s: AgyStep): Record<string, unknown> {
+  return {
+    step_index: s.step,
+    source: "MODEL",
+    type: "PLANNER_RESPONSE",
+    status: "DONE",
+    created_at: s.ts ?? IN,
+    ...(s.model ? { model: s.model } : {}),
+    input_tokens: s.input,
+    output_tokens: s.output,
+    ...(s.cacheRead === undefined ? {} : { cache_read_tokens: s.cacheRead }),
+    ...(s.cacheWrite === undefined ? {} : { cache_write_tokens: s.cacheWrite }),
+    content: LEAK,
+    thinking: LEAK,
+    tool_calls: [{ name: "run_command", args: { CommandLine: LEAK } }],
+  };
+}
+
+/** A transcript line without counters. */
+export const agyOther = (step: number, type = "USER_INPUT"): Record<string, unknown> =>
+  ({ step_index: step, source: "USER_EXPLICIT", type, status: "DONE", created_at: IN, content: LEAK });
+
+/** `<root>/brain/<sid>/.system_generated/logs/<name>`, mtime inside WINDOW. */
+export function agyTranscript(root: string, sid: string, records: unknown[], name = "transcript_full.jsonl"): string {
+  return touch(writeJsonl(join(root, "brain", sid, ".system_generated", "logs", name), records));
+}
+
+/** `<root>/conversation_summaries.db`; `workspace_uris` is a JSON array of file URIs, as agy writes it. */
+export function agySummariesDb(root: string, rows: [string, string[]][]): string {
+  const path = join(root, "conversation_summaries.db");
+  mkdirSync(root, { recursive: true });
+  const db = new Database(path);
+  db.exec("CREATE TABLE conversation_summaries (conversation_id TEXT PRIMARY KEY, title TEXT, preview TEXT, workspace_uris TEXT NOT NULL)");
+  for (const [id, uris] of rows) db.run("INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)", [id, LEAK, LEAK, JSON.stringify(uris)]);
+  db.close();
+  return path;
+}
+
+// ------------------------------------------------------------------ gemini
+export interface GeminiMsg {
+  id?: string; ts?: string;
+  type?: "user" | "gemini";
+  model?: string;
+  tokens?: { input: number; output: number; cached: number; thoughts: number; tool: number };
+}
+
+export function geminiMsg(m: GeminiMsg): Record<string, unknown> {
+  const t = m.tokens;
+  return {
+    ...(m.id ? { id: m.id } : {}),
+    timestamp: m.ts ?? IN,
+    type: m.type ?? "gemini",
+    ...(m.model ? { model: m.model } : {}),
+    content: LEAK,
+    thoughts: [{ subject: LEAK, description: LEAK, timestamp: m.ts ?? IN }],
+    ...(t ? { tokens: { ...t, total: t.input + t.output + t.thoughts + t.tool } } : {}),
+  };
+}
+
+/** `<root>/<project>/chats/<name>.json`: one document holding `messages`. */
+export function geminiJson(root: string, project: string, session: string, msgs: GeminiMsg[]): string {
+  const doc = { sessionId: session, startTime: IN, lastUpdated: IN, messages: msgs.map(geminiMsg) };
+  return touch(writeText(join(root, project, "chats", `session-${session}.json`), JSON.stringify(doc, null, 2)));
+}
+
+/** `<root>/<project>/chats/<name>.jsonl`: header line, `$set` update line, then one line per message. */
+export function geminiJsonl(root: string, project: string, session: string, msgs: GeminiMsg[]): string {
+  return touch(writeJsonl(join(root, project, "chats", `session-${session}.jsonl`), [
+    { sessionId: session, startTime: IN, lastUpdated: IN },
+    { $set: { lastUpdated: IN } },
+    ...msgs.map(geminiMsg),
+  ]));
 }
