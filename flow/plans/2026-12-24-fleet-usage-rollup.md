@@ -109,4 +109,4 @@ Files:
 - @V plan rev2: REJECT (6 defects: frozen types, claude stream repeats in reconcile, remote window identity, hermes reasoning double count, codex cross-granularity mirror, main4 deploy) → rev3 addresses all 6
 - @V plan rev3: REJECT (rollback used oas-host.sh; cross-granularity dedup blind to out-of-window request events) → rev4 fixes both + non-blocking (claude store discovery, --peer RED)
 - @V plan rev4: REJECT (getUsage signature dropped requestSessions) → rev5 fixes + R6c runs discovery beside configured claude entries
-- @V plan rev5: pending
+- @V plan rev5: APPROVE (agent a15e4973892f65e44): "APPROVE (plan rev5, commit `5d96ed0`)."
