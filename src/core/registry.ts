@@ -163,6 +163,7 @@ function buildHandle(
     getSessionStats: adapter.getSessionStats
       ? () => adapter.getSessionStats!()
       : undefined,
+    getUsage: adapter.getUsage ? (window) => adapter.getUsage!(window) : undefined,
     searchSessions: adapter.searchSessions
       ? async (query: SearchQuery) => adapter.searchSessions!(query)
       : undefined,

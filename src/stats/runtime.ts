@@ -21,6 +21,12 @@ export interface StatsRuntime {
  * while the cwd config keeps owning agents (the dashboard runs with cwd = repo).
  */
 export function loadStatsRuntime(cwd: string = process.cwd(), home: string = homedir()): StatsRuntime {
+  const config = loadStatsConfig(cwd, home);
+  return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
+}
+
+/** Config half of loadStatsRuntime (no adapters opened). */
+export function loadStatsConfig(cwd: string = process.cwd(), home: string = homedir()): Config {
   const cwdPaths = [join(cwd, "oas.config.yaml"), join(cwd, "oas.config.yml")];
   const homePaths = [join(home, ".config", "oas", "config.yaml"), join(home, ".config", "oas", "config.yml")];
   const cwdPath = cwdPaths.find((p) => existsSync(p));
@@ -34,8 +40,7 @@ export function loadStatsRuntime(cwd: string = process.cwd(), home: string = hom
       config = { ...config, hosts: homeConfig.hosts, host_name: config.host_name ?? homeConfig.host_name };
     }
   }
-  config = withDefaultClaude(config, home);
-  return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
+  return withDefaultClaude(config, home);
 }
 
 function loadOrThrow(path: string): Config {

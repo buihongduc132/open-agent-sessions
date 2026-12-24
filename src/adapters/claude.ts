@@ -7,6 +7,7 @@ import { claudeRecordContent, cleanTitleLine, extractContentPartsClaude, extract
 import { OtherAgentEntry } from "../config/types";
 import { adapterRowCache, statsWithCache } from "../stats/extract/common";
 import { extractClaudeStats } from "../stats/extract/claude";
+import { claudeUsageCache, claudeUsageCachePath, extractClaudeUsage } from "../usage/extract";
 import {
   Adapter,
   ForkResult,
@@ -43,6 +44,8 @@ const PKG_VERSION = (
 type ClaudeAdapterOptions = {
   /** Base dir of the stats row cache (default ~/.cache/oas/stats). */
   statsCacheDir?: string;
+  /** `oas usage` incremental cache base dir (default ~/.cache/oas). */
+  usageCacheDir?: string;
   defaultPath?: string;
   configDir?: string;
   homeDir?: string;
@@ -116,6 +119,17 @@ function buildClaudeAdapter(
         const files = collectClaudeFiles(rootPath);
         const cache = adapterRowCache(entry.agent, entry.alias, options.statsCacheDir);
         return statsWithCache(files, (f) => extractClaudeStats(f, entry), cache);
+      } catch (error) {
+        const message = errorMessage(error);
+        throw new Error(message.includes(label) ? message : `${label} ${message}`);
+      }
+    },
+    getUsage: (window) => {
+      const label = createLabel(entry);
+      try {
+        const files = collectClaudeFiles(resolveClaudePath(entry, options));
+        const cache = claudeUsageCache(claudeUsageCachePath(entry.alias, options.usageCacheDir));
+        return extractClaudeUsage(files, { host: "", agent: entry.agent, alias: entry.alias, window }, cache);
       } catch (error) {
         const message = errorMessage(error);
         throw new Error(message.includes(label) ? message : `${label} ${message}`);

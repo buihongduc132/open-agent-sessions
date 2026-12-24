@@ -32,6 +32,7 @@ import { runDirExport } from "../src/cli/export-dir";
 import { parseExportFlags, exportHelpText } from "../src/cli/export-options";
 export { runDirExport, parseExportFlags, exportHelpText, type ExportOptions };
 import { runStats } from "../src/cli/stats";
+import { runUsage } from "../src/cli/usage";
 import { runDashServe } from "../src/dash/serve";
 import { runSimilarCommand, type SimilarService } from "../src/cli/similar";
 
@@ -862,6 +863,8 @@ function showHelp() {
   console.log("");
   console.log("  Usage stats:");
   console.log("    stats                 Aggregate usage by axis (project|agent|model|host) and stat");
+  console.log("    usage                 Fleet tokens, API cost and quota by host|provider|model|project|ticket|topic");
+  console.log("                          (--since 24h --until ISO --group-by a,b,c --format json|text|events --local-only)");
   console.log("      --group-by AXES       Up to 2 axes, comma separated (default: agent)");
   console.log("      --metric STATS        sessions,messages,tokens,duration,tools,mcp,skills");
   console.log("      --where FILTER        axis=v1,v2;axis2=v3");
@@ -1223,6 +1226,13 @@ async function main() {
     const parsed = parseArgs(restArgs);
     if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
     process.exitCode = await runStats(parsed.options);
+    return;
+  }
+
+  if (command === "usage") {
+    const parsed = parseArgs(restArgs);
+    if (parsed.options["help"] || parsed.options["h"]) { showHelp(); return; }
+    process.exitCode = await runUsage(parsed.options);
     return;
   }
 
