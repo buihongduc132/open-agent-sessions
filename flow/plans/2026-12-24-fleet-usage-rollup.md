@@ -110,3 +110,13 @@ Files:
 - @V plan rev3: REJECT (rollback used oas-host.sh; cross-granularity dedup blind to out-of-window request events) → rev4 fixes both + non-blocking (claude store discovery, --peer RED)
 - @V plan rev4: REJECT (getUsage signature dropped requestSessions) → rev5 fixes + R6c runs discovery beside configured claude entries
 - @V plan rev5: APPROVE (agent a15e4973892f65e44): "APPROVE (plan rev5, commit `5d96ed0`)."
+
+## Amendment A1 (after @V work review REJECT of 4b53fce, agent a15e4973892f65e44)
+- A1.1 Every configured adapter appears in `sources`. Adapter with neither `getUsage` nor `getSessionStats` → SourceTotal with zero amounts and `failed` = broken-adapter error (version `0.0.0-broken`: message from its sync `listSessionsByTimeRange` throw) or `"no usage reader for <agent>"` (gemini, antigravity).
+- A1.2 zcode gets request-level `getUsage` from table `model_usage` (one event per row id; `input = input_tokens - cache_read - cache_creation` (>= 0), `output = output_tokens - reasoning_tokens` (>= 0), reasoning, cacheRead, cacheWrite, provider = `provider_id` without `account:` prefix and plan suffix → first `-` token (e.g. `account:zai-individual-coding-plan` → `zai`), model = `model_id`, ts = completed_at ?? started_at (ms), project from `session.directory`). API: `extractZcodeUsageFromDb(db, ctx, label?)`, `extractZcodeUsage(dbPath, ctx)` in src/usage/extract.ts. DB errors → failed source.
+- A1.3 Claude cache identity: an entry also stores `head` (sha1 of the first min(4096, size) bytes) and `tail` (sha1 of the 4096 bytes before `offset`, or fewer). Both are verified before appending; a mismatch reads the file from 0.
+- A1.4 Strict CLI args: `parseUsageArgs` rejects unknown option keys (allowed: since, until, group-by, format, local-only, board-snapshot, quota-snapshot, help, h) → UsageArgError(token = the key); a value flag given without a value (boolean) → UsageArgError(token = `--<flag>`). So `--sinse 24h`, bare `--since`, `--since -24h` exit 2.
+- A1.5 `oas --help`: the `usage` lines sit after the `stats` flag lines.
+- A1.6 pi default store: `resolvePiPath` default = `~/.pi/agent/sessions` when it exists, else `~/.pi/sessions` (configured path unchanged).
+- A1.7 Live proof states: zcode rows, pi path, one default 7-day fleet run.
+- RED for A1.1-A1.4, A1.6 by a separate agent before GREEN.
