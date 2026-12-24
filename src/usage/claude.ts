@@ -17,6 +17,10 @@ type Rec = [string, string | null, string | null, number, number, number, number
 
 interface FileEntry {
   size: number;
+  /** sha1 of the first min(4096, size) bytes when read. */
+  head: string;
+  /** sha1 of the (up to) 4096 bytes before `offset`. */
+  tail: string;
   /** Bytes consumed (always at a line boundary). */
   offset: number;
   sessionId: string | null;
@@ -32,7 +36,8 @@ export interface ClaudeUsageCache {
   flush(keep: Set<string>): void;
 }
 
-const CACHE_VERSION = 1;
+const CACHE_VERSION = 2;
+const PROBE = 4096;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -160,25 +165,43 @@ function parseLine(line: string, entry: FileEntry): void {
   ]);
 }
 
-function fileEntry(file: string, cache: ClaudeUsageCache | undefined): FileEntry {
-  const size = fstatSize(file);
-  const cached = cache?.get(file);
-  const entry: FileEntry =
-    cached && size >= cached.size && cached.offset <= size
-      ? { ...cached, recs: [...cached.recs] }
-      : { size: 0, offset: 0, sessionId: null, cwd: null, anon: 0, recs: [] };
-  if (entry.offset < size) readFrom(file, entry);
-  cache?.set(file, entry);
-  return entry;
+/** sha1 of bytes [start, end) of an open file. */
+function hashRange(fd: number, start: number, end: number): string {
+  const len = Math.max(0, end - start);
+  const buf = new Uint8Array(len);
+  let got = 0;
+  while (got < len) {
+    const r = readSync(fd, buf, got, len - got, start + got);
+    if (r <= 0) break;
+    got += r;
+  }
+  return new Bun.CryptoHasher("sha1").update(buf.subarray(0, got)).digest("hex");
 }
 
-function fstatSize(file: string): number {
+/** A cached entry is reused only when the file grew (or kept its size) and its head and consumed tail are unchanged. */
+function fileEntry(file: string, cache: ClaudeUsageCache | undefined): FileEntry {
   const fd = openSync(file, "r");
+  let entry: FileEntry;
   try {
-    return fstatSync(fd).size;
+    const size = fstatSync(fd).size;
+    const cached = cache?.get(file);
+    const same =
+      !!cached &&
+      size >= cached.size &&
+      cached.offset <= size &&
+      hashRange(fd, 0, Math.min(PROBE, cached.size)) === cached.head &&
+      hashRange(fd, Math.max(0, cached.offset - PROBE), cached.offset) === cached.tail;
+    entry = same
+      ? { ...cached!, recs: [...cached!.recs] }
+      : { size: 0, head: "", tail: "", offset: 0, sessionId: null, cwd: null, anon: 0, recs: [] };
+    if (entry.offset < size) readFrom(file, entry);
+    entry.head = hashRange(fd, 0, Math.min(PROBE, entry.size));
+    entry.tail = hashRange(fd, Math.max(0, entry.offset - PROBE), entry.offset);
   } finally {
     closeSync(fd);
   }
+  cache?.set(file, entry);
+  return entry;
 }
 
 export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: ClaudeUsageCache): ExtractResult {

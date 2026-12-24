@@ -28,6 +28,8 @@ export interface FleetUsageOpts extends LocalUsageOpts {
 }
 
 const zero = () => ({ events: 0, tokens: 0, measuredUsd: 0 });
+/** Version string of createBrokenAdapter (src/adapters/broken.ts). */
+const BROKEN_VERSION = "0.0.0-broken";
 
 /** One payload for this machine: every adapter's usage (getUsage, else stats fallback), ledger links, quota snapshot. */
 export function collectLocalUsage(
@@ -45,6 +47,10 @@ export function collectLocalUsage(
     try {
       if (adapter.getUsage) result = adapter.getUsage(window) as ExtractResult;
       else if (adapter.getSessionStats) result = statsRowsToUsage(adapter.getSessionStats(), ctx);
+      else if (adapter.version === BROKEN_VERSION && adapter.listSessionsByTimeRange) {
+        adapter.listSessionsByTimeRange({});
+        throw new Error(`no usage reader for ${adapter.agent} (adapter failed to load)`);
+      } else throw new Error(`no usage reader for ${adapter.agent}`);
     } catch (error) {
       const message = (error as Error).message.split("\n")[0];
       process.stderr.write(`oas usage: ${adapter.agent}:${adapter.alias}: ${message}\n`);
@@ -60,7 +66,6 @@ export function collectLocalUsage(
       });
       continue;
     }
-    if (!result) continue;
     for (const ev of result.events) events.push({ ...ev, host });
     sources.push({ ...result.source, host });
     for (const k of result.requestSessions) requestSessions.add(k);

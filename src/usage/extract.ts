@@ -399,6 +399,73 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
   return acc.result();
 }
 
+// ---------------------------------------------------------------- zcode
+
+interface ZcodeUsageRow {
+  id: string;
+  session_id: string;
+  provider_id: string | null;
+  model_id: string | null;
+  started_at: number | null;
+  completed_at: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  reasoning_tokens: number | null;
+  cache_creation_input_tokens: number | null;
+  cache_read_input_tokens: number | null;
+}
+
+/** `account:zai-individual-coding-plan` -> `zai`; plain ids keep their first `-` token. */
+function zcodeProvider(raw: string | null): string | null {
+  if (!raw) return null;
+  const name = raw.replace(/^account:/, "");
+  return name.split("-")[0] || null;
+}
+
+export function extractZcodeUsage(dbPath: string, ctx: ExtractCtx): ExtractResult {
+  return withDb(dbPath, ctx, extractZcodeUsageFromDb);
+}
+
+/** One request-level event per `model_usage` row (input and output include cache and reasoning there). */
+export function extractZcodeUsageFromDb(db: Database, ctx: ExtractCtx, label = "zcode db"): ExtractResult {
+  const acc = new Acc(ctx);
+  try {
+    const dirs = new Map<string, string | null>();
+    if (tableColumns(db, "session").has("directory")) {
+      for (const r of db.query<{ id: string; directory: string | null }, []>("SELECT id, directory FROM session").all()) dirs.set(r.id, r.directory);
+    }
+    const rows = db
+      .query<ZcodeUsageRow, []>(
+        "SELECT id, session_id, provider_id, model_id, started_at, completed_at, input_tokens, output_tokens, reasoning_tokens," +
+          " cache_creation_input_tokens, cache_read_input_tokens FROM model_usage ORDER BY started_at, id",
+      )
+      .all();
+    for (const r of rows) {
+      const cr = n(r.cache_read_input_tokens);
+      const cw = n(r.cache_creation_input_tokens);
+      const reasoning = n(r.reasoning_tokens);
+      acc.push({
+        ...base(ctx, r.session_id),
+        requestId: r.id,
+        granularity: "request",
+        ts: toIso(r.completed_at) ?? toIso(r.started_at) ?? null,
+        provider: zcodeProvider(r.provider_id),
+        model: r.model_id || null,
+        project: resolveProject(dirs.get(r.session_id) ?? null),
+        input: nonNeg(n(r.input_tokens) - cr - cw),
+        output: nonNeg(n(r.output_tokens) - reasoning),
+        reasoning,
+        cacheRead: cr,
+        cacheWrite: cw,
+        cacheWrite1h: 0,
+      });
+    }
+  } catch (error) {
+    acc.fail(`${label}: ${(error as Error).message}`);
+  }
+  return acc.result();
+}
+
 // ---------------------------------------------------------------- fallback
 
 /** Session-level events from `oas stats` rows (agents without getUsage). totalOnly only when no token kinds. */

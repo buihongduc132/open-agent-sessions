@@ -53,10 +53,27 @@ function str(opts: Record<string, unknown>, key: string): string | undefined {
   return s === "" ? undefined : s;
 }
 
-/** Throws UsageArgError naming the bad token (unknown axis, > 3 axes, unknown format). */
+const VALUE_FLAGS = ["since", "until", "group-by", "format", "board-snapshot", "quota-snapshot"] as const;
+const BOOL_FLAGS = ["local-only", "help", "h"] as const;
+const KNOWN = new Set<string>([...VALUE_FLAGS, ...BOOL_FLAGS]);
+
+/**
+ * Throws UsageArgError naming the bad token: unknown option key, value flag without a value (`--<flag>`),
+ * unknown axis, > 3 axes, unknown format.
+ */
 export function parseUsageArgs(opts: Record<string, unknown>): UsageArgs {
+  for (const key of Object.keys(opts)) {
+    if (key === "_" || key === "positional" || key === "command") continue;
+    if (!KNOWN.has(key)) throw new UsageArgError(key, `unknown option: "${key}"`);
+  }
+  for (const flag of VALUE_FLAGS) {
+    const v = opts[flag];
+    if (v === true || v === false || (typeof v === "string" && v.trim() === "")) {
+      throw new UsageArgError(`--${flag}`, `--${flag} needs a value`);
+    }
+  }
   let groupBy = [...DEFAULT_USAGE_GROUP_BY];
-  const raw = str(opts, "group-by") ?? str(opts, "groupBy");
+  const raw = str(opts, "group-by");
   if (raw !== undefined) {
     const parts = raw.split(",").map((p) => p.trim()).filter(Boolean);
     for (const p of parts) {

@@ -40,5 +40,7 @@ export function createBrokenAdapter(label: string, error: unknown): Adapter {
     listSessionsByTimeRange: throwSync,
     searchSessions: throwSync,
     getSessionDetail: rejectAsync,
+    // oas usage lists every configured store: the construction error becomes a failed source.
+    getUsage: throwSync,
   };
 }
