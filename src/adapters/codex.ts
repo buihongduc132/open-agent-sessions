@@ -108,6 +108,16 @@ function buildCodexAdapter(
           return results;
         }
 
+        const siblingResults = tryListSessionsFromSiblingSqlite(
+          rootPath,
+          entry,
+          { since: 0, limit: 0 },
+          label
+        );
+        if (siblingResults !== null) {
+          return siblingResults;
+        }
+
         const files = collectJsonlFiles(rootPath);
         const sessions: SessionSummary[] = [];
         for (const filePath of files) {
@@ -151,6 +161,16 @@ function buildCodexAdapter(
             { since, limit, skipSessionId: skipId },
             label
           );
+        }
+
+        const siblingResults = tryListSessionsFromSiblingSqlite(
+          rootPath,
+          entry,
+          { since, limit, skipSessionId: skipId },
+          label
+        );
+        if (siblingResults !== null) {
+          return siblingResults;
         }
 
         // ── JSONL backend ────────────────────────────────────────────────────
@@ -976,6 +996,31 @@ function parseCodexSessionForClone(
     updated_at: maxTimestamp,
     messages,
   };
+}
+
+/**
+ * Auto-discover sibling `state_<n>.sqlite` for a Codex sessions directory and query it.
+ * Returns null if rootPath is not a directory, no sibling DB exists, or querying fails
+ * (allowing clean fallback to JSONL directory scan).
+ */
+function tryListSessionsFromSiblingSqlite(
+  rootPath: string,
+  entry: OtherAgentEntry,
+  options: { since: number; limit: number; skipSessionId?: string },
+  label: string
+): SessionSummary[] | null {
+  if (!safeStat(rootPath)?.isDirectory()) {
+    return null;
+  }
+  const dbPath = codexStateDb(rootPath);
+  if (!dbPath) {
+    return null;
+  }
+  try {
+    return listSessionsByTimeRangeFromSqlite(dbPath, entry, options, label);
+  } catch {
+    return null;
+  }
 }
 
 /** Newest `state_<n>.sqlite` in the codex home that holds a JSONL `sessions` dir (usage needs the threads table). */
