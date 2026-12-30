@@ -170,6 +170,7 @@ Rules:
 - R6 Names resolve with the resolver of round 1 (`report.ts::resolver`, now exported); unknown names are left out of `loads` and counted in `loose`.
 - R7 `edit` and `scan` uses are no loads. A load that round 1 leaves out as maintenance (read before an edit in the same session) stays in the cost: it was paid. The page says so.
 - R8 `active` unions the sessions of the new pass with the sessions of the use events of the window, so a share is never above 100 %. Shares count from the start of proven evidence of each store (`host`, `agent`, `alias`: its `sources[].oldest`): sessions of that store on earlier days are left out of both numbers, before `active` is summed (days and whole period). A new store with one use changes nothing for another store. Share = distinct sessions of the rows with `counted` ÷ `active`.
+- R8b (@V notes on rev 4) Rows of a machine without perf data get `counted: false`; its share is "not measured". Uses per session take `counted` rows only. Where `active` is 0 or missing, a share is "not measured", never 0 % or 100 %.
 - R11 Copies: the ledger keeps one owner file per request id (`perf_ids(id INTEGER PRIMARY KEY /* 64-bit hash */, file INTEGER)`). Files of a run are read in order of birth time; the first writer owns. Requests of another owner, their calls, results and lists before them are dropped before sums and steps. Owner rows stay when the file is deleted. Claude ids are hashed as they are, so real copies meet; codex and hermes ids carry their session. A file whose requests are all owned elsewhere adds nothing, not even to `threads`.
 - R12 Window: `steps` by `ts`, `threads` by `day`, `active` by day; applied by `cut()` to a peer's answer and by the hub to its own.
 - R13 A `ToolSearch` whose query names `cmd_get`, `cmd_search`, `cmd_list`, `cmd_palette` or `cmd-pallet` is a `search`. A read of the saved oversized output of a load belongs to that load.
@@ -243,3 +244,6 @@ RED and GREEN are different agents. Tests run in pueue group `oas:test`.
 ## Assumptions
 - [A1] "price (of ticket for these)" is read as the token price.
 - [A2] A list is written to the cache once per sending; a cache shared between sessions would make it cheaper. Upper bound, stated on the page.
+
+## Signoff
+- Plan rev 4 (`649ecf6`): @V `a9005a28c9556cf51`, 2026-12-30T13:15Z: "**APPROVE** plan rev 4 (`649ecf6`): **good to build**, no blocking finding." Rev 1-3 were rejected (8, 1 and 1 findings, all repaired).

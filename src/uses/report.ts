@@ -191,6 +191,7 @@ export function buildSkillsReport(input: ReportInput): SkillsReport {
         called: 0,
         read: 0,
         last: event.ts,
+        counted: true,
       }));
     }
     row[event.how as "typed" | "called" | "read"]++;
@@ -219,5 +220,7 @@ export function buildSkillsReport(input: ReportInput): SkillsReport {
     rows: [...rows.values()],
     unlisted,
     excluded,
+    perf: null,
+    active: [],
   };
 }

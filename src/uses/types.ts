@@ -4,6 +4,8 @@
  * Metadata only: no prompt, message text, title or secret in any of these shapes.
  */
 
+import type { PerfPayload, PerfReport } from "./perf-types";
+
 export type ItemKind = "cmd" | "skill";
 /** `any` = the record does not say which one; the report resolves it against the catalog. */
 export type RefKind = ItemKind | "any";
@@ -67,6 +69,8 @@ export interface UsesPayload {
   sources: UseSource[];
   /** [sessionId, "channel:thread_ts"] from local app ledgers, oldest first. */
   links: [string, string][];
+  /** Cost pass (perf-types.ts). null = it failed; absent = an older oas. */
+  perf?: PerfPayload | null;
 }
 
 export interface CatalogEntry {
@@ -116,6 +120,8 @@ export interface UseRow {
   called: number;
   read: number;
   last: string;
+  /** false = the day is outside the proven evidence of its store: left out of shares only (R8, R8b). */
+  counted: boolean;
 }
 
 /** stale = the machine did not answer; its last good payload (savedAt) is used. offline = no payload at all. */
@@ -138,6 +144,10 @@ export interface SkillsReport {
   unlisted: { name: string; sessions: number; uses: number; lastUsed: string }[];
   /** Records left out of the counts. */
   excluded: { edit: number; scan: number; maintenance: number; duplicate: number };
+  /** Cost of loading (perf-types.ts); null = no machine has cost data. */
+  perf: PerfReport | null;
+  /** All sessions, with a use or not, after the cut of R8. day null = distinct in the window. */
+  active: { host: string; agent: string; day: string | null; sessions: number }[];
 }
 
 export const SKILLS_FORMATS = ["json", "text", "events"] as const;
