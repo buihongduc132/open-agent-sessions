@@ -3,7 +3,7 @@
  * `<oas> usage --local-only --format events --since X --until Y` over the shared ssh runner.
  */
 import { existsSync } from "node:fs";
-import { discoverClaudeStores, discoverAntigravityStores, discoverHermesStores } from "./stores";
+import { adoptSharedStores, discoverClaudeStores, discoverAntigravityStores, discoverHermesStores } from "./stores";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Config, HostEntry } from "../config/types";
@@ -51,9 +51,9 @@ export function collectLocalUsage(
   });
 }
 
-function readUsage(registry: AdapterRegistry, host: string, window: UsagePayload["window"], opts: LocalUsageOpts): UsagePayload {
+function readUsage(registry: AdapterRegistry, host: string, window: UsagePayload["window"], opts?: LocalUsageOpts): UsagePayload {
   const events: UsageEvent[] = [];
-  const sources: SourceTotal[] = (opts.skipped ?? []).map(({ agent, alias, netPath }) => ({
+  const sources: SourceTotal[] = (opts?.skipped ?? []).map(({ agent, alias, netPath }) => ({
     host, source: `${agent}:${alias}`, failed: NOT_READ, netPath,
     raw: zero(), superseded: zero(), outOfWindow: zero(), undated: zero(), shipped: zero(),
   }));
@@ -87,11 +87,13 @@ function readUsage(registry: AdapterRegistry, host: string, window: UsagePayload
     sources.push({ ...result.source, host });
     for (const k of result.requestSessions) requestSessions.add(k);
   }
+  const rows = { host, window, events, sources, requestSessions: [...requestSessions] };
+  if (!opts) return { ...rows, links: [], ledgerFiles: 0, quota: null };
   const state = opts.stateDir ?? defaultStateDir();
   const snapshot = opts.quotaPath ?? defaultQuotaPath();
   const { links, files } = networkTarget(state) ? { links: [], files: 0 } : readLedgerLinks(state);
   const quota = networkTarget(snapshot) ? null : readQuotaSnapshot(snapshot, host);
-  return { host, window, events, links, ledgerFiles: files, quota, sources, requestSessions: [...requestSessions] };
+  return { ...rows, links, ledgerFiles: files, quota };
 }
 
 function isPayload(v: unknown): v is UsagePayload {
@@ -118,10 +120,13 @@ export async function collectFleetUsage(
   window: { since: string; until: string },
   opts: FleetUsageOpts = {},
 ): Promise<{ payloads: UsagePayload[]; offline: { name: string; error: string }[] }> {
-  const payloads = [collectLocalUsage(registry, resolveHostName(config), window, opts)];
+  const host = resolveHostName(config);
+  const payloads = [withMountIo(opts.io, () => {
+    if (opts.memoryPath) loadProjectMemory(opts.memoryPath);
+    return readUsage(registry, host, window, opts);
+  })];
   const offline: { name: string; error: string }[] = [];
-  const remotes = (config.hosts ?? []).filter((h) => h.enabled);
-  if (process.env[NO_HOSTS_ENV] || remotes.length === 0) return { payloads, offline };
+  const remotes = process.env[NO_HOSTS_ENV] ? [] : (config.hosts ?? []).filter((h) => h.enabled);
   const run = opts.runRemote ?? defaultRunRemote;
   const args = ["usage", LOCAL_ONLY_FLAG, "--format", "events", "--since", window.since, "--until", window.until];
   const results = await Promise.all(
@@ -142,6 +147,10 @@ export async function collectFleetUsage(
       process.stderr.write(`oas usage: host ${h.name}: ${r.error}\n`);
       offline.push({ name: h.name, error: r.error });
     } else payloads.push(r);
+  });
+  withMountIo(opts.io, () => {
+    adoptSharedStores(payloads, (agents) => readUsage(usageRegistry({ agents }, process.cwd()), host, window), opts.io, config.agents);
+    if (opts.memoryPath) saveProjectMemory(opts.memoryPath);
   });
   return { payloads, offline };
 }
