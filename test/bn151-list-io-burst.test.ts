@@ -280,6 +280,119 @@ describe("BN-151: codex sibling SQLite auto-discovery", () => {
     expect(() => adapter.listSessions()).toThrow();
     expect(() => adapter.listSessionsByTimeRange!({ since: 0, limit: 0 })).toThrow();
   });
+
+  test("getSessionDetail resolves via sibling state_5.sqlite rollout_path when path is sessions directory", async () => {
+    const codexHome = makeTempDir("oas-bn151-codex-detail-");
+    const sessionsDir = join(codexHome, "sessions");
+    const nestedDir = join(sessionsDir, "2026", "01", "01");
+    const rolloutDir = join(codexHome, "rollouts");
+    mkdirSync(nestedDir, { recursive: true });
+    mkdirSync(rolloutDir, { recursive: true });
+
+    // Decoy JSONL inside sessions/ — does NOT contain cx-sqlite-detail
+    writeCodexJsonl(join(nestedDir, "decoy.jsonl"), [
+      {
+        timestamp: "2026-01-01T00:00:00Z",
+        type: "session_meta",
+        payload: {
+          id: "cx-decoy-only",
+          timestamp: "2026-01-01T00:00:00Z",
+          title: "Decoy JSONL",
+        },
+      },
+    ]);
+
+    // Actual rollout JSONL referenced by state_5.sqlite (outside sessions/)
+    const rolloutPath = join(rolloutDir, "cx-sqlite-detail.jsonl");
+    writeCodexJsonl(rolloutPath, [
+      {
+        timestamp: "2026-01-03T00:00:00Z",
+        type: "session_meta",
+        payload: {
+          id: "cx-sqlite-detail",
+          timestamp: "2026-01-03T00:00:00Z",
+          title: "Rollout JSONL Title",
+        },
+      },
+      {
+        timestamp: "2026-01-03T00:01:00Z",
+        type: "response_item",
+        payload: { role: "user", content: [{ type: "input_text", text: "Hello from rollout" }] },
+      },
+      {
+        timestamp: "2026-01-03T00:02:00Z",
+        type: "response_item",
+        payload: { role: "assistant", content: [{ type: "output_text", text: "Reply from rollout" }] },
+      },
+    ]);
+
+    const createdSec = 1767398400; // 2026-01-03T00:00:00Z
+    const updatedSec = 1767398520; // 2026-01-03T00:02:00Z
+    createCodexStateSqlite(join(codexHome, "state_5.sqlite"), [
+      {
+        id: "cx-sqlite-detail",
+        title: "SQLite Detail Title",
+        created_at: createdSec,
+        updated_at: updatedSec,
+        rollout_path: rolloutPath,
+      },
+    ]);
+
+    const adapter = createCodexAdapter({
+      agent: "codex",
+      alias: "default",
+      enabled: true,
+      path: sessionsDir,
+    });
+
+    const detail = await adapter.getSessionDetail!("cx-sqlite-detail", { mode: "all" });
+    expect(detail.id).toBe("cx-sqlite-detail");
+    expect(detail.title).toBe("SQLite Detail Title");
+    expect(detail.messages).toHaveLength(2);
+    expect(detail.messages![0]?.role).toBe("user");
+    expect(detail.messages![0]?.parts[0]).toEqual({ type: "text", text: "Hello from rollout" });
+    expect(detail.messages![1]?.role).toBe("assistant");
+    expect(detail.messages![1]?.parts[0]).toEqual({ type: "text", text: "Reply from rollout" });
+  });
+
+  test("getSessionDetail falls back cleanly to JSONL scan when sibling state_5.sqlite is corrupt", async () => {
+    const codexHome = makeTempDir("oas-bn151-codex-detail-corrupt-");
+    const sessionsDir = join(codexHome, "sessions");
+    const nestedDir = join(sessionsDir, "2026", "01", "01");
+    mkdirSync(nestedDir, { recursive: true });
+
+    writeCodexJsonl(join(nestedDir, "s1.jsonl"), [
+      {
+        timestamp: "2026-01-04T00:00:00Z",
+        type: "session_meta",
+        payload: {
+          id: "cx-jsonl-detail-fallback",
+          timestamp: "2026-01-04T00:00:00Z",
+          title: "Fallback Detail Title",
+        },
+      },
+      {
+        timestamp: "2026-01-04T00:05:00Z",
+        type: "response_item",
+        payload: { role: "user", content: [{ type: "input_text", text: "Fallback detail message" }] },
+      },
+    ]);
+
+    writeFileSync(join(codexHome, "state_5.sqlite"), "not a valid sqlite database", "utf8");
+
+    const adapter = createCodexAdapter({
+      agent: "codex",
+      alias: "default",
+      enabled: true,
+      path: sessionsDir,
+    });
+
+    const detail = await adapter.getSessionDetail!("cx-jsonl-detail-fallback", { mode: "all" });
+    expect(detail.id).toBe("cx-jsonl-detail-fallback");
+    expect(detail.title).toBe("Fallback Detail Title");
+    expect(detail.messages).toHaveLength(1);
+    expect(detail.messages![0]?.parts[0]).toEqual({ type: "text", text: "Fallback detail message" });
+  });
 });
 
 describe("BN-151: hermes batched listing (no N+1)", () => {

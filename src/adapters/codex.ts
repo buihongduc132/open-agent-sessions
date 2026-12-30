@@ -261,6 +261,17 @@ function buildCodexAdapter(
         return getSessionDetailFromSqlite(rootPath, sessionId, entry, _options, label);
       }
 
+      if (safeStat(rootPath)?.isDirectory()) {
+        const dbPath = codexStateDb(rootPath);
+        if (dbPath) {
+          try {
+            return await getSessionDetailFromSqlite(dbPath, sessionId, entry, _options, label);
+          } catch {
+            // Fall through to JSONL scan on SQLite open/query/not-found error
+          }
+        }
+      }
+
       // ── JSONL backend: scan files directly ──
       const files = collectJsonlFiles(rootPath);
 
