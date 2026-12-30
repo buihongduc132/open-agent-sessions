@@ -27,6 +27,12 @@ function payload(events: UseEvent[], host = "bhd-main4", over: Partial<UsesPaylo
   return { host, window: WINDOW, events, sources: [source(host)], links: [], ...over };
 }
 
+/** Cost data and proven evidence for every store of the rows, so that they count in shares (R8, R8b). */
+const measured = (host: string): Partial<UsesPayload> => ({
+  perf: { steps: [], threads: [], active: [], unread: [] },
+  sources: ["claude:clipwx", "codex:main", "pi:main"].map((s) => source(host, { source: s })),
+});
+
 async function build(
   catalog: CatalogEntry[],
   events: UseEvent[],
@@ -303,13 +309,13 @@ describe("rows and hosts [U4]", () => {
     const main2 = [use({ host: "bhd-main2", sessionId: "s3", agent: "pi", ts: at(2) })];
     const r = await build(catalog, [], {
       payloads: [
-        payload(events, "bhd-main4", { links: [["s1", "C1:111.1"], ["s1", "C2:222.2"]] }),
-        payload(main2, "bhd-main2"),
+        payload(events, "bhd-main4", { links: [["s1", "C1:111.1"], ["s1", "C2:222.2"]], ...measured("bhd-main4") }),
+        payload(main2, "bhd-main2", measured("bhd-main2")),
       ],
     });
     const row = (over: Partial<UseRow>): UseRow => ({
       kind: "cmd", name: "spb-plan", host: "bhd-main4", agent: "claude", alias: "clipwx", sessionId: "s1",
-      project: "proj-alpha", thread: "C1:111.1", day: "2026-12-20", typed: 0, called: 0, read: 0, last: "", ...over,
+      project: "proj-alpha", thread: "C1:111.1", day: "2026-12-20", typed: 0, called: 0, read: 0, last: "", counted: true, ...over,
     });
     const got = [...r.rows].sort((a, b) => `${a.sessionId}|${a.day}`.localeCompare(`${b.sessionId}|${b.day}`));
     expect(got).toEqual([
