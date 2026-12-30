@@ -186,6 +186,7 @@ perf.loads        : [{item, ref, day, dims, route, calls, requests, searches, re
 perf.lists        : [{group, label, dims, threads, listed, lines, tokens, usd:[text, kept]}]
 perf.rates, perf.notes : [text]
 records[].counted : false = outside proven evidence, left out of shares only
+records[].uses    : typed + called + read, for the measure Uses
 ```
 File structure (kit, inlined into one page by `usage_heatmap.py`; the output stays one self-contained file):
 | file | holds |
@@ -221,9 +222,9 @@ Rollback: revert the merge commits, `git pull` in the installs, start the timer 
 
 ## Tasks
 RED and GREEN are different agents. Tests run in pueue group `oas:test`.
-- [ ] T1 RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers; a new store with one use does not shorten another store), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
+- [x] T1 (`ef5fcd5`, agent ad55a402c96175299) RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers; a new store with one use does not shorten another store), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
 - [ ] T2 GREEN reader (agent B): `perf-types.ts` (written before T1 by the lead, frozen), `perf-claude.ts`, `perf-codex.ts`, `perf-hermes.ts`, `perf-track.ts`, `perf-lists.ts`, `perf-ledger.ts`, `perf-read.ts` (registry + pass), `perf-report.ts`; small exports in `detect.ts`, `names.ts`, `detect-shell.ts`, `jsonl.ts`, `report.ts`, `readers-db.ts`, `src/usage/claude.ts`, `src/usage/extract-db.ts`. Whole suite + typecheck green. Commit.
-- [ ] T3 RED page (agent C): the four test files of the file structure; browser checks of filters, levels, tints, New counts at the day edge, Cost sums. Commit.
+- [x] T3 (`b460ba5` in cli-agent-cmd, agent a5e9df77215ded174) RED page (agent C): the four test files of the file structure; browser checks of filters, levels, tints, New counts at the day edge, Cost sums. Commit.
 - [ ] T4 GREEN page (agent D). Commit.
 - [ ] T5 Check by an independent counter (agent E, no access to the code of T2): 40 transcripts (20 claude incl. 5 sub-agents, 12 codex, 8 hermes sessions): loads, wait, requests, list sizes. Every difference explained or fixed.
 - [ ] T6 @V on work; PRs; merge; tests again on main.
@@ -244,6 +245,12 @@ RED and GREEN are different agents. Tests run in pueue group `oas:test`.
 ## Assumptions
 - [A1] "price (of ticket for these)" is read as the token price.
 - [A2] A list is written to the cache once per sending; a cache shared between sessions would make it cheaper. Upper bound, stated on the page.
+
+## Readings fixed by the RED tests
+- Uses per session = counted uses ÷ all sessions [U5]. List lines and chars add up over every sending; list figures per session divide by all threads.
+- Tokens and price per load include inline loads; loads, calls, requests and time do not (R5).
+- A machine without cost data has no `active` entry. Loose steps are priced with all three terms of R1.
+- New counts whole UTC days, the edge day included.
 
 ## Signoff
 - Plan rev 4 (`649ecf6`): @V `a9005a28c9556cf51`, 2026-12-30T13:15Z: "**APPROVE** plan rev 4 (`649ecf6`): **good to build**, no blocking finding." Rev 1-3 were rejected (8, 1 and 1 findings, all repaired).
