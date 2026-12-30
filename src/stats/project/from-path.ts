@@ -1,9 +1,18 @@
-/** Path-only project names for missing or remote directories. */
-
+/** Match the outermost repository marker before considering nested directories. */
 export function nameFromMarker(path: string): string | null {
-  throw new Error("not implemented");
+  const parts = path.split("/").filter(Boolean);
+  for (const [i, part] of parts.entries()) {
+    const repo = /^(.+?)[.-]wt-.+/.exec(part)?.[1];
+    if (repo) return repo;
+    if (i && (part === ".worktrees" || /^\.wt-.+/.test(part) ||
+      (part === ".claude" && parts[i + 1] === "worktrees"))) return parts[i - 1];
+    if (part === ".local" && parts[i + 1] === "state" && parts[i + 2]) return parts[i + 2];
+  }
+  return null;
 }
 
 export function nameOfNetworkPath(path: string): string | null {
-  throw new Error("not implemented");
+  const parts = path.split("/").filter(Boolean);
+  const at = parts.indexOf("worktrees");
+  return nameFromMarker(path) ?? (at >= 0 ? parts[at + 1] : undefined) ?? parts.at(-1) ?? null;
 }

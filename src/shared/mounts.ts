@@ -31,7 +31,10 @@ export const realIo: MountIo = {
   readlink: (path) => readlinkSync(path),
 };
 
+export let currentMountIo = realIo;
+
 interface State {
+  targets: Map<string, string | null>;
   /** mount point -> type */
   points: Map<string, string>;
   /** cwd -> project */
@@ -49,7 +52,7 @@ export function stateOf(io: MountIo): State {
     // blanks are written as octal escapes; a later line for the same mount point covers the earlier one
     if (point && type) points.set(point.replace(/\\([0-7]{3})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8))), type);
   }
-  states.set(io, (state = { points, projects: new Map() }));
+  states.set(io, (state = { points, targets: new Map(), projects: new Map() }));
   return state;
 }
 
@@ -66,7 +69,7 @@ function onNetworkMount(path: string, points: Map<string, string>): boolean {
  * `path` with its symlinks followed, when that is on or below a network mount; else null. Symlinks are followed one
  * component at a time and the mount table is asked before each step, so no file call is made on a network disk.
  */
-export function networkTarget(path: string, io: MountIo = realIo): string | null {
+export function networkTarget(path: string, io: MountIo = currentMountIo): string | null {
   const { points } = stateOf(io);
   let at = "/";
   let rest = resolve(path).split("/");
@@ -99,5 +102,11 @@ export function networkTarget(path: string, io: MountIo = realIo): string | null
 export const isNetworkPath = (path: string, io?: MountIo): boolean => networkTarget(path, io) !== null;
 
 export function withMountIo<T>(io: MountIo | undefined, fn: () => T): T {
-  throw new Error("not implemented");
+  const previous = currentMountIo;
+  currentMountIo = io ?? previous;
+  try {
+    return fn();
+  } finally {
+    currentMountIo = previous;
+  }
 }

@@ -4,7 +4,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { asRecord, asString, readJsonl, tableColumns, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import { Acc, add, base, measured, n, nonNeg, touchedSince, withDb, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
@@ -61,14 +61,14 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
     db?.close();
   }
   for (const t of threads) {
-    const project = resolveProject(t.cwd);
+    const identity = projectOf(t.cwd);
     const model = t.model || null;
     const updatedIso = toIso(t.updated_at) ?? toIso(t.created_at) ?? null;
     let turns: ReturnType<typeof rolloutTurns> = null;
     if (t.rollout_path && existsSync(t.rollout_path)) {
       if (!touchedSince(t.rollout_path, ctx.window.since)) {
         // Old rollout: every turn predates the window. Counted as one out-of-window request record, not read.
-        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, project, totalOnly: t.tokens_used ?? 0 };
+        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, ...identity, totalOnly: t.tokens_used ?? 0 };
         acc.requestSessions.add(`${ctx.agent}|${t.id}`);
         add(acc.source.raw, ev);
         add(acc.source.outOfWindow, ev);
@@ -88,7 +88,7 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
           granularity: "request",
           ts: turn.ts,
           model,
-          project,
+          ...identity,
           input: nonNeg(turn.d.input_tokens - turn.d.cached_input_tokens),
           cacheRead: turn.d.cached_input_tokens,
           cacheWrite: turn.d.cache_write_input_tokens,
@@ -106,7 +106,7 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
       granularity: "session",
       ts: updatedIso,
       model,
-      project,
+      ...identity,
       totalOnly: t.tokens_used ?? 0,
     });
   }
@@ -151,7 +151,7 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
         ts: toIso(asRecord(d.time)?.created) ?? toIso(r.time_created) ?? null,
         provider: asString(d.providerID) ?? null,
         model: asString(d.modelID) ?? null,
-        project: resolveProject(dirs.get(r.session_id) ?? null),
+        ...projectOf(dirs.get(r.session_id) ?? null),
         input: n(tokens.input),
         output: n(tokens.output),
         reasoning: n(tokens.reasoning),
@@ -206,7 +206,7 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
         ts: toIso(r.ended_at) ?? toIso(r.started_at) ?? null,
         provider: r.billing_provider || null,
         model: r.model || null,
-        project: resolveProject(r.cwd),
+        ...projectOf(r.cwd),
         input: n(r.input_tokens),
         output: nonNeg(n(r.output_tokens) - reasoning),
         reasoning,
@@ -274,7 +274,7 @@ export function extractZcodeUsageFromDb(db: Database, ctx: ExtractCtx, label = "
         ts: toIso(r.completed_at) ?? toIso(r.started_at) ?? null,
         provider: zcodeProvider(r.provider_id),
         model: r.model_id || null,
-        project: resolveProject(dirs.get(r.session_id) ?? null),
+        ...projectOf(dirs.get(r.session_id) ?? null),
         input: nonNeg(n(r.input_tokens) - cr - cw),
         output: nonNeg(n(r.output_tokens) - reasoning),
         reasoning,

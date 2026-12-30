@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
 import { canResume, headHash, tailHash } from "../shared/file-resume";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
@@ -196,7 +196,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
       keep.add(file);
       const entry = fileEntry(file, cache);
       const sessionId = entry.sessionId ?? basename(file, ".jsonl");
-      const project = resolveProject(entry.cwd);
+      const identity = projectOf(entry.cwd);
       const byId = new Map<string, UsageEvent[]>();
       for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h] of entry.recs) {
         const id = rid.startsWith("#anon") ? `${sessionId}${rid}` : rid;
@@ -206,7 +206,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
           granularity: "request",
           ts,
           model,
-          project,
+          ...identity,
           input,
           output: nonNeg(out - thinking),
           reasoning: thinking,
