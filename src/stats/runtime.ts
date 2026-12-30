@@ -1,3 +1,4 @@
+import { networkTarget, type MountIo } from "../shared/mounts";
 /**
  * Config + adapter registry for the stats CLI and the dashboard server.
  */
@@ -26,11 +27,11 @@ export function loadStatsRuntime(cwd: string = process.cwd(), home: string = hom
 }
 
 /** Config half of loadStatsRuntime (no adapters opened). */
-export function loadStatsConfig(cwd: string = process.cwd(), home: string = homedir()): Config {
+export function loadStatsConfig(cwd: string = process.cwd(), home: string = homedir(), io?: MountIo): Config {
   const cwdPaths = [join(cwd, "oas.config.yaml"), join(cwd, "oas.config.yml")];
   const homePaths = [join(home, ".config", "oas", "config.yaml"), join(home, ".config", "oas", "config.yml")];
-  const cwdPath = cwdPaths.find((p) => existsSync(p));
-  const homePath = homePaths.find((p) => existsSync(p));
+  const cwdPath = cwdPaths.find((p) => !networkTarget(p, io) && existsSync(p));
+  const homePath = homePaths.find((p) => !networkTarget(p, io) && existsSync(p));
   let config: Config = { agents: [{ agent: "opencode", alias: "default", enabled: true, storage: { mode: "auto" } }] as Config["agents"] };
   const path = cwdPath ?? homePath;
   if (path) config = loadOrThrow(path);
@@ -40,7 +41,7 @@ export function loadStatsConfig(cwd: string = process.cwd(), home: string = home
       config = { ...config, hosts: homeConfig.hosts, host_name: config.host_name ?? homeConfig.host_name };
     }
   }
-  return withDefaultClaude(config, home);
+  return withDefaultClaude(config, home, io);
 }
 
 function loadOrThrow(path: string): Config {
@@ -62,14 +63,15 @@ const DEFAULT_CLAUDE_STORES: ReadonlyArray<readonly [string, string]> = [
  * parse thousands of files, so the repo config omits it. Stats add `claude:main` and `claude:clipwx`
  * (when their projects dir exists; same real path counted once) unless the config already has a claude entry.
  */
-export function withDefaultClaude(config: Config, home: string = homedir()): Config {
+export function withDefaultClaude(config: Config, home: string = homedir(), io?: MountIo): Config {
   if (config.agents.some((a) => a.agent === "claude")) return config;
   // clipwx/projects may be a symlink to main's projects: count each real store once.
   const seen = new Set<string>();
   const added = DEFAULT_CLAUDE_STORES.map(([alias, dir]) => ({ alias, path: join(home, dir, "projects") }))
     .filter((s) => {
-      if (!existsSync(s.path)) return false;
-      const real = realpathSync(s.path);
+      const net = networkTarget(s.path, io);
+      if (!net && !existsSync(s.path)) return false;
+      const real = net ?? realpathSync(s.path);
       if (seen.has(real)) return false;
       seen.add(real);
       return true;

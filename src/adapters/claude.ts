@@ -361,13 +361,13 @@ function resolveClaudePath(entry: OtherAgentEntry, options: ClaudeAdapterOptions
   const configured = typeof rawPath === "string" ? rawPath : undefined;
   const home = options.homeDir ?? homedir();
   const defaultPath =
-    options.defaultPath ??
+    configured ?? options.defaultPath ??
     (safeStat(join(home, ".claude", "projects"))?.isDirectory()
       ? join(home, ".claude", "projects")
       : safeStat(join(home, ".claude", "transcripts"))?.isDirectory()
         ? join(home, ".claude", "transcripts")
         : join(home, ".claude", "sessions"));
-  const resolved = resolvePath(configured ?? defaultPath, options.configDir);
+  const resolved = resolvePath(defaultPath, options.configDir);
 
   const stat = safeStat(resolved);
   if (!stat) {

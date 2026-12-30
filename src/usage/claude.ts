@@ -1,3 +1,4 @@
+import { networkTarget } from "../shared/mounts";
 /**
  * Claude usage extractor (plan R2): one request-level event per `message.id`; the last streamed record wins,
  * earlier ones count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
@@ -47,12 +48,13 @@ export function claudeUsageCachePath(alias: string, baseDir?: string): string {
 
 /** JSON-file cache (mode 0600). Unreadable / other-version file = empty cache. */
 export function claudeUsageCache(path: string): ClaudeUsageCache {
+  const local = !networkTarget(path);
   let map: Map<string, FileEntry> | null = null;
   const load = () => {
     if (map) return map;
     map = new Map();
     try {
-      if (existsSync(path)) {
+      if (local && existsSync(path)) {
         const raw = JSON.parse(readFileSync(path, "utf8"));
         if (raw?.v === CACHE_VERSION && raw.files && typeof raw.files === "object") {
           for (const [k, v] of Object.entries(raw.files as Record<string, FileEntry>)) map.set(k, v);
@@ -67,6 +69,7 @@ export function claudeUsageCache(path: string): ClaudeUsageCache {
     get: (f) => load().get(f),
     set: (f, e) => void load().set(f, e),
     flush(keep) {
+      if (!local) return;
       const m = load();
       for (const k of [...m.keys()]) if (!keep.has(k)) m.delete(k);
       try {

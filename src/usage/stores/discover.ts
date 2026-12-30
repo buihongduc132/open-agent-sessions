@@ -2,9 +2,9 @@ import { existsSync, readdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { Config } from "../../config/types";
 
-function realStore(path: string): string | null {
+function realStore(path: string, onNetwork?: OnNetwork): string | null {
   try {
-    return realpathSync(path);
+    return onNetwork?.(path) ?? realpathSync(path);
   } catch {
     return null;
   }
@@ -12,7 +12,7 @@ function realStore(path: string): string | null {
 
 /**
  * `oas skills` guard (plan A4): the resolved path when it is on a network disk, which must then not be stat-ed or
- * listed; such a dir is returned as a store unchecked. `oas stats` and `oas usage` pass none.
+ * listed; such a dir is returned as a store unchecked.
  */
 export type OnNetwork = (path: string) => string | null;
 
@@ -29,11 +29,13 @@ export function discoverClaudeStores(
   for (const a of config.agents) {
     if (a.agent !== "claude") continue;
     const path = (a as { path?: string }).path;
-    const r = path ? realStore(path) : null;
+    const root = path?.startsWith("~/") ? join(home, path.slice(2)) : path ?? join(home, ".claude", "projects");
+    const r = realStore(root, onNetwork);
     if (r) seen.add(r);
   }
   let dirs: string[] = [];
   try {
+    if (onNetwork?.(home)) return [];
     dirs = readdirSync(home).filter((d) => d === ".claude" || d.startsWith(".claude-")).sort();
   } catch {
     return [];
@@ -43,7 +45,7 @@ export function discoverClaudeStores(
     const path = join(home, d, "projects");
     const net = onNetwork?.(path);
     if (!net && !existsSync(path)) continue;
-    const r = net || realStore(path);
+    const r = net || realStore(path, onNetwork);
     if (!r || seen.has(r)) continue;
     seen.add(r);
     out.push({ agent: "claude", alias: d === ".claude" ? "main" : d.slice(".claude-".length), enabled: true, path });
@@ -64,7 +66,9 @@ export function discoverAntigravityStores(
   const seen = new Set<string>();
   for (const a of config.agents) {
     if (a.agent !== "antigravity") continue;
-    const r = realStore((a as { path?: string }).path ?? join(gemini, "antigravity"));
+    const path = typeof a.path === "string" ? a.path : join(gemini, "antigravity");
+    const root = path.startsWith("~/") ? join(home, path.slice(2)) : path;
+    const r = onNetwork?.(join(root, "brain")) ?? realStore(root, onNetwork);
     if (r) seen.add(r);
   }
   if (onNetwork?.(gemini)) return [{ agent: "antigravity", alias: "antigravity", enabled: true, path: gemini }];
@@ -79,7 +83,7 @@ export function discoverAntigravityStores(
     const path = join(gemini, d);
     const net = onNetwork?.(join(path, "brain"));
     if (!net && !existsSync(join(path, "brain"))) continue;
-    const r = net || realStore(path);
+    const r = net || realStore(path, onNetwork);
     if (!r || seen.has(r)) continue;
     seen.add(r);
     out.push({ agent: "antigravity", alias: d, enabled: true, path });
@@ -101,7 +105,7 @@ export function discoverHermesStores(
   for (const a of config.agents) {
     if (a.agent !== "hermes") continue;
     const p = (a as { path?: string }).path;
-    const r = realStore(p ? (p.startsWith("~/") ? join(home, p.slice(2)) : p) : join(root, "state.db"));
+    const r = realStore(p ? (p.startsWith("~/") ? join(home, p.slice(2)) : p) : join(root, "state.db"), onNetwork);
     if (r) seen.add(r);
   }
   const profiles = join(root, "profiles");
@@ -117,7 +121,7 @@ export function discoverHermesStores(
     const path = join(profiles, n, "state.db");
     const net = onNetwork?.(path);
     if (!net && !existsSync(path)) continue;
-    const r = net || realStore(path);
+    const r = net || realStore(path, onNetwork);
     if (!r || seen.has(r)) continue;
     seen.add(r);
     out.push({ agent: "hermes", alias: `hermes-${n}`, enabled: true, path });

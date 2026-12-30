@@ -342,8 +342,8 @@ function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): strin
 
   const configured = typeof rawPath === "string" ? rawPath : undefined;
   const home = options.homeDir ?? homedir();
-  const defaultPath = options.defaultPath ?? defaultPiSessionsDir(home);
-  const resolved = resolvePath(configured ?? defaultPath, options.configDir);
+  const defaultPath = configured ?? options.defaultPath ?? defaultPiSessionsDir(home);
+  const resolved = resolvePath(defaultPath, options.configDir);
 
   const stat = safeStat(resolved);
   if (!stat) {

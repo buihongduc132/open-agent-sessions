@@ -7,9 +7,10 @@ import { discoverClaudeStores, discoverAntigravityStores, discoverHermesStores }
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Config, HostEntry } from "../config/types";
-import { createAllAgentFactories } from "../core/agent-factories";
+import { networkTarget, NOT_READ, withMountIo, type MountIo } from "../shared/mounts";
 import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV } from "../core/hosts";
-import { createAdapterRegistry } from "../core/registry";
+import { loadProjectMemory, saveProjectMemory } from "../stats/project/memory";
+import { splitNetworkStores, usageRegistry, type SkippedStore } from "./stores/net";
 import type { AdapterRegistry } from "../core/types";
 import { resolveHostName } from "../stats/collect";
 import { defaultRunRemote, type RemoteStatsRun } from "../stats/hosts";
@@ -20,6 +21,9 @@ import { defaultQuotaPath, readQuotaSnapshot } from "./quota";
 import type { SourceTotal, UsageEvent, UsagePayload } from "./types";
 
 export interface LocalUsageOpts {
+  skipped?: SkippedStore[];
+  io?: MountIo;
+  memoryPath?: string;
   stateDir?: string;
   quotaPath?: string;
 }
@@ -39,8 +43,20 @@ export function collectLocalUsage(
   window: { since: string; until: string },
   opts: LocalUsageOpts = {},
 ): UsagePayload {
+  return withMountIo(opts.io, () => {
+    if (opts.memoryPath) loadProjectMemory(opts.memoryPath);
+    const payload = readUsage(registry, host, window, opts);
+    if (opts.memoryPath) saveProjectMemory(opts.memoryPath);
+    return payload;
+  });
+}
+
+function readUsage(registry: AdapterRegistry, host: string, window: UsagePayload["window"], opts: LocalUsageOpts): UsagePayload {
   const events: UsageEvent[] = [];
-  const sources: SourceTotal[] = [];
+  const sources: SourceTotal[] = (opts.skipped ?? []).map(({ agent, alias, netPath }) => ({
+    host, source: `${agent}:${alias}`, failed: NOT_READ, netPath,
+    raw: zero(), superseded: zero(), outOfWindow: zero(), undated: zero(), shipped: zero(),
+  }));
   const requestSessions = new Set<string>();
   for (const adapter of registry.adapters) {
     const ctx = { host, agent: adapter.agent, alias: adapter.alias, window };
@@ -71,8 +87,10 @@ export function collectLocalUsage(
     sources.push({ ...result.source, host });
     for (const k of result.requestSessions) requestSessions.add(k);
   }
-  const { links, files } = readLedgerLinks(opts.stateDir ?? defaultStateDir());
-  const quota = readQuotaSnapshot(opts.quotaPath ?? defaultQuotaPath(), host);
+  const state = opts.stateDir ?? defaultStateDir();
+  const snapshot = opts.quotaPath ?? defaultQuotaPath();
+  const { links, files } = networkTarget(state) ? { links: [], files: 0 } : readLedgerLinks(state);
+  const quota = networkTarget(snapshot) ? null : readQuotaSnapshot(snapshot, host);
   return { host, window, events, links, ledgerFiles: files, quota, sources, requestSessions: [...requestSessions] };
 }
 
@@ -135,33 +153,24 @@ export function loadUsageRuntime(
   cwd: string = process.cwd(),
   home: string = process.env.HOME || homedir(),
   bundled: string = join(import.meta.dir, "..", "..", "oas.config.yaml"),
-): StatsRuntime {
+  io?: MountIo,
+): StatsRuntime & { skipped: SkippedStore[] } {
+  const net = (path: string) => networkTarget(path, io);
   // No cwd / home config (fresh `~/.oas` install on a peer): use the repo's own agent list, so a peer reports
   // every installed agent instead of only the built-in opencode default. A missing store then shows as a failed source.
   const searched = [join(cwd, "oas.config.yaml"), join(cwd, "oas.config.yml"), join(home, ".config", "oas", "config.yaml"), join(home, ".config", "oas", "config.yml")];
-  const noConfig = !searched.some((p) => existsSync(p)) && existsSync(bundled);
-  const base = loadStatsConfig(noConfig ? dirname(bundled) : cwd, home);
-  const taken = new Set(base.agents.filter((a) => a.agent === "claude").map((a) => a.alias));
-  const extra: Config["agents"] = discoverClaudeStores(home, base).map((e) => {
-    let alias = e.alias;
-    while (taken.has(alias)) alias = `${alias}-store`;
-    taken.add(alias);
-    return { ...e, alias };
-  });
-  const takenAgy = new Set(base.agents.filter((a) => a.agent === "antigravity").map((a) => a.alias));
-  for (const e of discoverAntigravityStores(home, base)) {
-    let alias = e.alias;
-    while (takenAgy.has(alias)) alias = `${alias}-store`;
-    takenAgy.add(alias);
-    extra.push({ ...e, alias });
+  const noConfig = !searched.some((p) => !net(p) && existsSync(p)) && !net(bundled) && existsSync(bundled);
+  const base = loadStatsConfig(noConfig ? dirname(bundled) : cwd, home, io);
+  const taken = new Set(base.agents.map((a) => a.alias));
+  const agents = [...base.agents];
+  for (const discover of [discoverClaudeStores, discoverAntigravityStores, discoverHermesStores]) {
+    for (const entry of discover(home, base, net)) {
+      let alias = entry.alias;
+      while (taken.has(alias)) alias += "-store";
+      taken.add(alias);
+      agents.push({ ...entry, alias });
+    }
   }
-  const takenHermes = new Set(base.agents.filter((a) => a.agent === "hermes").map((a) => a.alias));
-  for (const e of discoverHermesStores(home, base)) {
-    let alias = e.alias;
-    while (takenHermes.has(alias)) alias = `${alias}-store`;
-    takenHermes.add(alias);
-    extra.push({ ...e, alias });
-  }
-  const config = { ...base, agents: [...base.agents, ...extra] } as Config;
-  return { config, registry: createAdapterRegistry(config, createAllAgentFactories(cwd)) };
+  const { config, skipped } = splitNetworkStores({ ...base, agents }, home, io);
+  return { config, skipped, registry: usageRegistry(config, cwd) };
 }
