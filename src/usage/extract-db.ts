@@ -22,14 +22,20 @@ interface CodexThread {
 
 const USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"] as const;
 
+/** The two totals of a rollout `token_count` record (cumulative and of the last request); null for other records. */
+export function tokenCount(rec: Record<string, unknown>): { total?: Record<string, unknown>; last?: Record<string, unknown> } | null {
+  const payload = asRecord(rec.payload);
+  if (payload?.type !== "token_count") return null;
+  const info = asRecord(payload.info);
+  return { total: asRecord(info?.total_token_usage), last: asRecord(info?.last_token_usage) };
+}
+
 /** Per-turn deltas of the cumulative `total_token_usage` in a rollout; null when it has no token_count record. */
 function rolloutTurns(path: string): { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] | null {
   const turns: { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] = [];
   let prev: Record<string, number> = {};
   for (const rec of readJsonl(path)) {
-    const payload = asRecord(rec.payload);
-    if (payload?.type !== "token_count") continue;
-    const total = asRecord(asRecord(payload.info)?.total_token_usage);
+    const total = tokenCount(rec)?.total;
     if (!total) continue;
     const cur: Record<string, number> = {};
     const d = {} as Record<(typeof USAGE_FIELDS)[number], number>;

@@ -3,8 +3,13 @@
  */
 import type { ItemKind, RefKind, UseHow } from "./types";
 
-/** Collects the refs of one record. */
-export type Sink = (kind: RefKind, name: string, how: UseHow, loose?: boolean) => void;
+/** Collects the refs of one record. The two hooks feed the load view (detect.ts::detectLoads) only. */
+export type Sink = ((kind: RefKind, name: string, how: UseHow, loose?: boolean) => void) & {
+  /** Every path argument, also one that is no item file. */
+  path?: (path: string, how: UseHow) => void;
+  /** The call looks for items. */
+  search?: () => void;
+};
 
 /** A real item name; anything with `$`, `*`, `<`, spaces … is a placeholder or a pattern. */
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.+:-]*$/;
@@ -30,8 +35,10 @@ export function normalizeName(raw: string): { kind: RefKind; name: string } | nu
  * Cmd dirs: pi prompts, the cli-agent-cmd repo, the inject hook's cached clone of it, codex prompts, claude
  * commands; and the copies of cmds that agy reads as skills.
  */
-const CMD_FILE =
-  /(?:^|\/)(?:\.pi\/agent\/prompts|cli-agent-cmd\/cmds\/pi|cmd-pallet\/repo\/cmds\/pi|\.codex[^/]*\/prompts|\.claude[^/]*\/commands\/pi)\/+([^/]+)\.md$/;
+const CMD_ROOT = String.raw`(?:^|\/)(?:\.pi\/agent\/prompts|cli-agent-cmd\/cmds\/pi|cmd-pallet\/repo\/cmds\/pi|\.codex[^/]*\/prompts|\.claude[^/]*\/commands\/pi)`;
+const CMD_FILE = new RegExp(`${CMD_ROOT}\\/+([^/]+)\\.md$`);
+/** A file behind a command: `_references` / `_script` below a cmd root. */
+const CMD_REF = new RegExp(`${CMD_ROOT}\\/+((?:_references|_script)\\/[^*$<>]*[^/*$<>])$`);
 const AGY_CMD_COPY = /(?:^|\/)\.gemini\/agy-cmd-skills\/+([^/]+)\/SKILL\.md$/;
 
 /** A content hash as dir name (a bot's skill revision copies) is not a name. */
@@ -63,6 +70,45 @@ export function classifyPath(path: string): { kind: ItemKind; name: string } | n
   return name ? { kind: "skill", name } : null;
 }
 
+/** A cmd root, or a `skills` folder below a dot dir of the home: what a search for items runs over. */
+const CMD_DIR = new RegExp(`${CMD_ROOT}(?:\\/|$)`);
+const SKILL_DIR = /(?:^|\/)\.[^./][^/]*(?:\/[^/]+)*?\/skills(?:\/|$)/;
+export const inLoadRoot = (path: string): boolean => CMD_DIR.test(path) || SKILL_DIR.test(path);
+
+const SKILL_SUBDIRS = new Set(["references", "scripts", "templates", "assets", "examples"]);
+
+/** `<skill>/<path>` of a file in a skill folder that is not its SKILL.md, or null. */
+function skillFile(path: string): string | null {
+  if (!SKILL_DIR.test(path) || path.endsWith("/SKILL.md")) return null;
+  const parts = path.split("/").filter((p) => p !== "" && p !== ".");
+  const at = parts.indexOf("skills");
+  let i = at + 1;
+  while (parts[i] === "active" || parts[i] === "disable") i++;
+  const rest = parts.slice(i);
+  if (rest.length < 2) return null;
+  let skill = 0;
+  // hermes nests by category, `.system` / `synced` hold skills of others: the folder before a known subfolder
+  if (parts.slice(0, at).includes(".hermes") || rest[0].startsWith(".") || rest[0] === "synced") {
+    const sub = rest.findIndex((p, k) => k > 0 && SKILL_SUBDIRS.has(p));
+    skill = sub > 0 ? sub - 1 : rest.length - 2;
+  }
+  const name = itemName(rest[skill]);
+  return name && !/[*$<>]/.test(path) ? `${name}/${rest.slice(skill + 1).join("/")}` : null;
+}
+
+/** A tool result that was too large for the context and was saved by the harness. */
+const SAVED = /(?:^|\/)\.claude[^/]*\/projects\/.+\/tool-results\/[^/]+$/;
+
+/** A read of a path that is no item: a file behind an item, a saved result, or nothing. */
+export function classifyExtra(path: string): { target: "ref" | "saved"; kind: RefKind; name: string } | null {
+  if (SAVED.test(path)) return { target: "saved", kind: "any", name: path };
+  const ref = CMD_REF.exec(path);
+  if (ref) return { target: "ref", kind: "cmd", name: ref[1] };
+  if (classifyPath(path)) return null;
+  const file = skillFile(path);
+  return file ? { target: "ref", kind: "skill", name: file } : null;
+}
+
 /** `a/{b,c}/d` -> `a/b/d`, `a/c/d` (bounded). */
 export function expandBraces(text: string, limit = 200): string[] {
   const m = /\{([^{}$]*,[^{}]*)\}/.exec(text);
@@ -80,6 +126,7 @@ export function expandBraces(text: string, limit = 200): string[] {
 /** A path argument (brace lists expanded) -> one ref per item file. */
 export function pathUse(path: string, how: UseHow, add: Sink): void {
   for (const p of expandBraces(path)) {
+    add.path?.(p, how);
     const item = classifyPath(p);
     if (item) add(item.kind, item.name, how);
   }
