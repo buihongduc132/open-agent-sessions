@@ -1,6 +1,7 @@
 /**
  * SQLite-backed usage extractors: codex threads + rollouts, opencode, hermes, zcode (plan R2, A1.2).
  */
+import { isNetworkPath } from "../shared/mounts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { asRecord, asString, readJsonl, tableColumns, toIso } from "../stats/extract/common";
@@ -65,7 +66,7 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
     const model = t.model || null;
     const updatedIso = toIso(t.updated_at) ?? toIso(t.created_at) ?? null;
     let turns: ReturnType<typeof rolloutTurns> = null;
-    if (t.rollout_path && existsSync(t.rollout_path)) {
+    if (t.rollout_path && !isNetworkPath(t.rollout_path) && existsSync(t.rollout_path)) {
       if (!touchedSince(t.rollout_path, ctx.window.since)) {
         // Old rollout: every turn predates the window. Counted as one out-of-window request record, not read.
         const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, ...identity, totalOnly: t.tokens_used ?? 0 };
