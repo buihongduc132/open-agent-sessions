@@ -1,11 +1,6 @@
-/**
- * Plan Task 8 [U3]. Remote enrollment via the multi-machine ssh pull (always `--local-only`, G1).
- * D (`src/core/hosts.ts`) is on main as stubs only, so the pull below reuses D's real constants and
- * HostEntry type and keeps one ssh shape; swap `defaultRunRemote` for D's `runRemote` once D is implemented.
- */
 import type { HostEntry } from "../config/types";
 import type { Config } from "../config/types";
-import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV, SSH_BASE_ARGS } from "../core/hosts";
+import { LOCAL_ONLY_FLAG, NO_HOSTS_ENV, runRemote } from "../core/hosts";
 import type { AdapterRegistry } from "../core/types";
 import { collectLocalStats, readSnapshot, resolveHostName, writeSnapshot } from "./collect";
 import type { CollectResult, HostState, SessionStats } from "./types";
@@ -26,38 +21,11 @@ export interface CollectAllOpts {
   collectLocal?: (host: string) => Promise<{ rows: SessionStats[]; coverage: Record<string, number> }>;
 }
 
-function shellQuote(arg: string): string {
-  return `'${arg.replace(/'/g, `'\\''`)}'`;
-}
-
 /** Shared ssh runner of `oas stats` and `oas usage` pulls. */
 export async function defaultRunRemote(host: HostEntry, args: string[]): Promise<RemoteStatsRun> {
-  const remote = [shellQuote(host.oas), ...args.map(shellQuote)].join(" ");
-  const proc = Bun.spawn(["ssh", ...SSH_BASE_ARGS, host.ssh, remote], {
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-    env: { ...process.env },
-  });
-  const stdoutP = new Response(proc.stdout).text().catch(() => "");
-  const stderrP = new Response(proc.stderr).text().catch(() => "");
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), host.timeout_s * 1000);
-  });
-  const outcome = await Promise.race([proc.exited, timeout]);
-  if (timer) clearTimeout(timer);
-  if (outcome === "timeout") {
-    // Never await the pipes: a grandchild may keep them open after ssh dies.
-    try {
-      proc.kill(9);
-    } catch {
-      // already gone
-    }
-    return { exitCode: 124, stdout: "", stderr: `timed out after ${host.timeout_s}s` };
-  }
-  const [stdout, stderr] = await Promise.all([stdoutP, stderrP]);
-  return { exitCode: outcome, stdout, stderr };
+  const [sub, ...rest] = args;
+  const result = await runRemote(host, [sub], rest.filter((arg) => arg !== LOCAL_ONLY_FLAG));
+  return result.exitCode === 124 ? { ...result, stderr: `timed out after ${host.timeout_s}s` } : result;
 }
 
 /** Minimal shape guard: a malformed remote row must not make every later aggregation throw. */
