@@ -1,4 +1,4 @@
-# Cost, time and age of commands and skills: Implementation Plan (rev 2)
+# Cost, time and age of commands and skills: Implementation Plan (rev 3)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -96,7 +96,7 @@ export type OpenReader = (file: string, store: StoreRef) => FactReader;         
 export function trackThread(meta: ThreadMeta, facts: Fact[], foreign: ReadonlySet<string>): ThreadPerf;
 ```
   Codex request id = `<thread>#<n>`: a request opens at the first model record after an input and closes at `token_count`.
-- (c) variants: `perf-claude.ts`, `perf-codex.ts` (`OpenReader`); `perf-hermes.ts` pushes the rows of one session through the same `FactReader`, id = message id.
+- (c) variants: `perf-claude.ts`, `perf-codex.ts` (`OpenReader`); `perf-hermes.ts` pushes the rows of one session through the same `FactReader`, request id = `<sessionId>:<message id>` (message ids restart in every `state.db`).
 - (d) common: `perf-track.ts::trackThread`, `jsonl.ts::eachLine`, `detect.ts::detectLoads`, `perf-lists.ts::listSizes`.
 - (e) registry: `PERF_READERS: Record<string, …>` in `perf-read.ts`; one new harness = one file + one line.
 
@@ -107,10 +107,10 @@ export const MAX_WAIT_MS = 600_000;           // longer = a person or a queue wa
 export const SAME_LOAD_MS = 600_000;          // a further read of the same item within this time is the same load
 export const SEARCH_BEFORE_MS = 120_000;      // a search counts for the next item loaded within this time
 export type LoadTarget = "item" | "ref" | "search";
-// detectLoads also gives { target: "saved", name: <path> }; trackThread turns it into a further step of the load whose result was saved there, or drops it
+/** "saved" = a read of a saved, oversized result (name = its path): trackThread turns it into a further step of that load, or drops it. */
 export type LoadRoute = "tool" | "file" | "inline";
 /** item: as detectToolUse (called | read). ref: name = "_references/…" | "_script/…" (kind cmd) or "<skill>/<path>" (kind skill). search: name "". */
-export interface LoadRef { target: LoadTarget; kind: RefKind; name: string; route: Exclude<LoadRoute, "inline"> }
+export interface LoadRef { target: LoadTarget | "saved"; kind: RefKind; name: string; route: Exclude<LoadRoute, "inline"> }
 
 export interface LoadStep {
   agent: string; alias: string; sessionId: string;
@@ -154,7 +154,7 @@ export interface PerfReport {
   loose: { refs: number; searches: number; tokens: number; usd: number };          // steps that belong to no item
   unmeasured: string[];           // harnesses with uses in the window and without a perf reader
   unread: string[];               // "<agent> on <host>": store on a network disk or failed
-  since: { host: string; agent: string; day: string }[];   // first active day known per harness and machine
+  since: { host: string; agent: string; day: string }[];   // start of proven evidence: latest `sources[].oldest` of the stores of that harness that hold uses
   missing: string[];              // machines without perf data
 }
 // SkillsReport gains `perf: PerfReport | null` and
@@ -169,8 +169,8 @@ Rules:
 - R5 `inline` = text that was in the context without a tool call: hook marker blocks and the expansion after `<command-name>`. It is a load of its own kind: route `inline`, wait null, calls 0, requests 0. Tables of time, calls, requests and spread use loads with route `tool` or `file` only; inline loads appear in the route table and in the token and price sums. A tool call that opens the same item afterwards starts a second load with its own route: the text was paid twice. An item step never continues an inline load.
 - R6 Names resolve with the resolver of round 1 (`report.ts::resolver`, now exported); unknown names are left out of `loads` and counted in `loose`.
 - R7 `edit` and `scan` uses are no loads. A load that round 1 leaves out as maintenance (read before an edit in the same session) stays in the cost: it was paid. The page says so.
-- R8 `active` unions the sessions of the new pass with the sessions of the use events of the window, so a share is never above 100 %. Before the first known day of a harness (`since`) only sessions with a use are known: the page takes shares from that day on and names the days it left out.
-- R11 Copies: the ledger keeps one owner file per request id (`perf_ids(id INTEGER PRIMARY KEY /* 64-bit hash */, file INTEGER)`). Files of a run are read in order of birth time; the first writer owns. Requests of another owner, their calls, results and lists before them are dropped before sums and steps. Owner rows stay when the file is deleted.
+- R8 `active` unions the sessions of the new pass with the sessions of the use events of the window, so a share is never above 100 %. Before `since` of a harness only sessions with a use are sure to be known, so shares (sessions with a use ÷ all sessions) take both numbers from that day on; the page names the days it left out.
+- R11 Copies: the ledger keeps one owner file per request id (`perf_ids(id INTEGER PRIMARY KEY /* 64-bit hash */, file INTEGER)`). Files of a run are read in order of birth time; the first writer owns. Requests of another owner, their calls, results and lists before them are dropped before sums and steps. Owner rows stay when the file is deleted. Claude ids are hashed as they are, so real copies meet; codex and hermes ids carry their session. A file whose requests are all owned elsewhere adds nothing, not even to `threads`.
 - R12 Window: `steps` by `ts`, `threads` by `day`, `active` by day; applied by `cut()` to a peer's answer and by the hub to its own.
 - R13 A `ToolSearch` whose query names `cmd_get`, `cmd_search`, `cmd_list`, `cmd_palette` or `cmd-pallet` is a `search`. A read of the saved oversized output of a load belongs to that load.
 - R14 List lines: `pi:<name>` without a further `:` and not starting with `_` = cmd; every other `pi:` line = ref (a file below the prompts folder, no command); all other lines = skill. Codex lines and hermes `<available_skills>` lines = skill.
@@ -184,13 +184,15 @@ active            : [{day|null, dims, count}]   sessions per day / in the period
 perf.loads        : [{item, ref, day, dims, route, calls, requests, searches, refs, wait, waitShare, tokens, usd:[text, requests, kept]}]
 perf.lists        : [{group, label, dims, threads, listed, lines, tokens, usd:[text, kept]}]
 perf.rates, perf.notes : [text]
+since             : [{dims, day}]   start of proven evidence, used by every share
 ```
 File structure (kit, inlined into one page by `usage_heatmap.py`; the output stays one self-contained file):
 | file | holds |
 |---|---|
 | `usage_heatmap.page.html` | markup only (< 60 lines) |
 | `usage_heatmap.css` | styles, both themes, palette |
-| `usage_heatmap.js` | data, state, filters, drawer, notices, start |
+| `usage_heatmap.js` | data, state, filters, notices, start |
+| `usage_heatmap.drawer.js` | drawer, copy to clipboard |
 | `usage_heatmap.views.js` | heatmap, by harness, least used, New |
 | `usage_heatmap.cost.js` | Cost view |
 | `test_usage_heatmap.py` / `test_usage_heatmap_views.py` | present tests / New, measure, levels, tints, Cost |
@@ -217,7 +219,7 @@ Rollback: revert the merge commits, `git pull` in the installs, start the timer 
 
 ## Tasks
 RED and GREEN are different agents. Tests run in pueue group `oas:test`.
-- [ ] T1 RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders), `perf-report.test.ts` (R1-R8 with hand-made numbers), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
+- [ ] T1 RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
 - [ ] T2 GREEN reader (agent B): `perf-types.ts` (written before T1 by the lead, frozen), `perf-claude.ts`, `perf-codex.ts`, `perf-hermes.ts`, `perf-track.ts`, `perf-lists.ts`, `perf-ledger.ts`, `perf-read.ts` (registry + pass), `perf-report.ts`; small exports in `detect.ts`, `names.ts`, `detect-shell.ts`, `jsonl.ts`, `report.ts`, `readers-db.ts`, `src/usage/claude.ts`, `src/usage/extract-db.ts`. Whole suite + typecheck green. Commit.
 - [ ] T3 RED page (agent C): the four test files of the file structure; browser checks of filters, levels, tints, New counts at the day edge, Cost sums. Commit.
 - [ ] T4 GREEN page (agent D). Commit.
