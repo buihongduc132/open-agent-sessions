@@ -1,4 +1,4 @@
-# Cost, time and age of commands and skills: Implementation Plan (rev 3)
+# Cost, time and age of commands and skills: Implementation Plan (rev 4)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -154,11 +154,11 @@ export interface PerfReport {
   loose: { refs: number; searches: number; tokens: number; usd: number };          // steps that belong to no item
   unmeasured: string[];           // harnesses with uses in the window and without a perf reader
   unread: string[];               // "<agent> on <host>": store on a network disk or failed
-  since: { host: string; agent: string; day: string }[];   // start of proven evidence: latest `sources[].oldest` of the stores of that harness that hold uses
+  leftOut: { host: string; agent: string; alias: string; from: string; sessions: number }[];   // stores whose proven evidence starts inside the window (R8)
   missing: string[];              // machines without perf data
 }
 // SkillsReport gains `perf: PerfReport | null` and
-// `active: { host: string; agent: string; day: string | null; sessions: number }[]`  (day null = distinct in the window)
+// `active: { host: string; agent: string; day: string | null; sessions: number }[]`  (day null = distinct in the window), both after the cut of R8. `UseRow` gains `counted: boolean` (false = its day is before that start): the page leaves such rows out of shares only.
 ```
 
 Rules:
@@ -169,7 +169,7 @@ Rules:
 - R5 `inline` = text that was in the context without a tool call: hook marker blocks and the expansion after `<command-name>`. It is a load of its own kind: route `inline`, wait null, calls 0, requests 0. Tables of time, calls, requests and spread use loads with route `tool` or `file` only; inline loads appear in the route table and in the token and price sums. A tool call that opens the same item afterwards starts a second load with its own route: the text was paid twice. An item step never continues an inline load.
 - R6 Names resolve with the resolver of round 1 (`report.ts::resolver`, now exported); unknown names are left out of `loads` and counted in `loose`.
 - R7 `edit` and `scan` uses are no loads. A load that round 1 leaves out as maintenance (read before an edit in the same session) stays in the cost: it was paid. The page says so.
-- R8 `active` unions the sessions of the new pass with the sessions of the use events of the window, so a share is never above 100 %. Before `since` of a harness only sessions with a use are sure to be known, so shares (sessions with a use ÷ all sessions) take both numbers from that day on; the page names the days it left out.
+- R8 `active` unions the sessions of the new pass with the sessions of the use events of the window, so a share is never above 100 %. Shares count from the start of proven evidence of each store (`host`, `agent`, `alias`: its `sources[].oldest`): sessions of that store on earlier days are left out of both numbers, before `active` is summed (days and whole period). A new store with one use changes nothing for another store. Share = distinct sessions of the rows with `counted` ÷ `active`.
 - R11 Copies: the ledger keeps one owner file per request id (`perf_ids(id INTEGER PRIMARY KEY /* 64-bit hash */, file INTEGER)`). Files of a run are read in order of birth time; the first writer owns. Requests of another owner, their calls, results and lists before them are dropped before sums and steps. Owner rows stay when the file is deleted. Claude ids are hashed as they are, so real copies meet; codex and hermes ids carry their session. A file whose requests are all owned elsewhere adds nothing, not even to `threads`.
 - R12 Window: `steps` by `ts`, `threads` by `day`, `active` by day; applied by `cut()` to a peer's answer and by the hub to its own.
 - R13 A `ToolSearch` whose query names `cmd_get`, `cmd_search`, `cmd_list`, `cmd_palette` or `cmd-pallet` is a `search`. A read of the saved oversized output of a load belongs to that load.
@@ -184,14 +184,15 @@ active            : [{day|null, dims, count}]   sessions per day / in the period
 perf.loads        : [{item, ref, day, dims, route, calls, requests, searches, refs, wait, waitShare, tokens, usd:[text, requests, kept]}]
 perf.lists        : [{group, label, dims, threads, listed, lines, tokens, usd:[text, kept]}]
 perf.rates, perf.notes : [text]
-since             : [{dims, day}]   start of proven evidence, used by every share
+records[].counted : false = outside proven evidence, left out of shares only
 ```
 File structure (kit, inlined into one page by `usage_heatmap.py`; the output stays one self-contained file):
 | file | holds |
 |---|---|
 | `usage_heatmap.page.html` | markup only (< 60 lines) |
 | `usage_heatmap.css` | styles, both themes, palette |
-| `usage_heatmap.js` | data, state, filters, notices, start |
+| `usage_heatmap.js` | data, state, counting, start |
+| `usage_heatmap.controls.js` | filters, switches, notices |
 | `usage_heatmap.drawer.js` | drawer, copy to clipboard |
 | `usage_heatmap.views.js` | heatmap, by harness, least used, New |
 | `usage_heatmap.cost.js` | Cost view |
@@ -202,7 +203,7 @@ File structure (kit, inlined into one page by `usage_heatmap.py`; the output sta
 - **Levels** [U6]: 1 · 2 · 3–4 · 5–9 · 10–99 · 100–199 · 200–499 · 500+, in heatmap and by-harness. % levels: <1 · 1–2 · 2–5 · 5–10 · 10–25 · 25–50 · 50–75 · 75+. Five steps of the present hue, then three of a second hue; checked with `validate_palette.js`, light and dark. Legend above the grid.
 - **Tint** [U7]: every row of heatmap, by-harness, least used, new, cost carries its group tint; a legend names both.
 - **New** [U8]: switch 7 / 14 / 30 days with the count in each button, default 30; newest first, grouped by date; name, family, description, sessions and uses so far. Counted back from the time of the report; a renamed item keeps its first date. Items without a known date (6 today) are counted in one line, not listed as new. Commands and Skills filter works here too.
-- **Cost** [U1][U2][U3]: (1) one table with columns Commands / Skills: loads, tool calls per load (p50, mean), model requests per load, time per load p50 / p90, total time, tokens per load, price per load; price of the list per session; price of list + loads per use. (2) lists table: group, lines, tokens per session, price in the period; "files that are not commands" is a row of its own. (3) spread of the time per load, commands and skills: <5 s, 5–10, 10–30, 30–60 s, 1–2, 2–5, 5–10 min. (4) route table: by name, from file, already in context. (5) per item table, sortable: loads, tool calls, time p50, p90, total, tokens, price; opens the drawer. (6) notes: rates, chars / 4, output tokens left out, loads that were not measured (count), harnesses and stores that were not read, the first day of evidence.
+- **Cost** [U1][U2][U3]: (1) one table with columns Commands / Skills: loads, tool calls per load (p50, mean), model requests per load, time per load p50 / p90, total time, tokens per load, price per load; price of the list per session; price of list + loads per use. (2) lists table: group, lines, tokens per session, price in the period; "files that are not commands" is a row of its own. (3) spread of the time per load, commands and skills: <5 s, 5–10, 10–30, 30–60 s, 1–2, 2–5, 5–10 min. (4) route table: by name, from file, already in context. (5) per item table, sortable: loads, tool calls, time p50, p90, total, tokens, price; opens the drawer. (6) notes: rates, chars / 4, output tokens left out, loads that were not measured (count), harnesses and stores that were not read, stores with a late start (`leftOut`).
 - Filters (kind, harness, machine, search) act on every view.
 
 ## Failure modes
@@ -219,7 +220,7 @@ Rollback: revert the merge commits, `git pull` in the installs, start the timer 
 
 ## Tasks
 RED and GREEN are different agents. Tests run in pueue group `oas:test`.
-- [ ] T1 RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
+- [ ] T1 RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers; a new store with one use does not shorten another store), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
 - [ ] T2 GREEN reader (agent B): `perf-types.ts` (written before T1 by the lead, frozen), `perf-claude.ts`, `perf-codex.ts`, `perf-hermes.ts`, `perf-track.ts`, `perf-lists.ts`, `perf-ledger.ts`, `perf-read.ts` (registry + pass), `perf-report.ts`; small exports in `detect.ts`, `names.ts`, `detect-shell.ts`, `jsonl.ts`, `report.ts`, `readers-db.ts`, `src/usage/claude.ts`, `src/usage/extract-db.ts`. Whole suite + typecheck green. Commit.
 - [ ] T3 RED page (agent C): the four test files of the file structure; browser checks of filters, levels, tints, New counts at the day edge, Cost sums. Commit.
 - [ ] T4 GREEN page (agent D). Commit.
