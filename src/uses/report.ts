@@ -1,7 +1,10 @@
 /**
  * Uses joined with the catalog (pure): name resolution, D4-D6 exclusions, statuses, one row per item x session x day.
  */
+import { readFileSync } from "node:fs";
+import { loadPrices, priceRow } from "../usage/price";
 import { inWindow } from "../usage/window";
+import { buildPerf, RATE_MODEL } from "./perf-report";
 import {
   RARE_MAX_SESSIONS,
   type CatalogEntry,
@@ -60,7 +63,8 @@ function near(names: Names, name: string): CatalogEntry | undefined {
   return suffixed.length === 1 ? suffixed[0] : undefined;
 }
 
-function resolver(catalog: CatalogEntry[]): (e: UseEvent) => CatalogEntry | undefined {
+/** The catalog item of a use. */
+export function resolver(catalog: CatalogEntry[]): (e: UseEvent) => CatalogEntry | undefined {
   const byKind = { cmd: index(catalog, "cmd"), skill: index(catalog, "skill") };
   return (e) => {
     if (e.kind !== "any") {
@@ -119,6 +123,37 @@ function tally(map: Map<string, Tally>, key: string, use: Use): void {
   t.sessions.add(use.session);
   t.uses++;
   if (use.event.ts > t.last) t.last = use.event.ts;
+}
+
+/** Cost of loading and share of all sessions; a failure leaves the use report as it is. */
+function cost(
+  input: ReportInput,
+  rows: UseRow[],
+  resolve: (e: UseEvent) => CatalogEntry | undefined,
+): Pick<SkillsReport, "perf" | "active"> {
+  try {
+    const price = priceRow(RATE_MODEL, loadPrices());
+    const { perf, active } = buildPerf({
+      payloads: input.payloads,
+      catalog: input.catalog,
+      window: input.window,
+      rows,
+      resolve,
+      text(entry) {
+        try {
+          return readFileSync(entry.path, "utf8");
+        } catch {
+          return "";
+        }
+      },
+      rates: { readUsd: price!.cache_read_input_token_cost!, writeUsd: price!.cache_creation_input_token_cost! },
+    });
+    if (perf && input.kind) perf.loads = perf.loads.filter((l) => l.kind === input.kind);
+    return { perf, active };
+  } catch (error) {
+    process.stderr.write(`oas skills: cost report failed: ${(error as Error).message.split("\n")[0]}\n`);
+    return { perf: null, active: [] };
+  }
 }
 
 export function buildSkillsReport(input: ReportInput): SkillsReport {
@@ -211,16 +246,18 @@ export function buildSkillsReport(input: ReportInput): SkillsReport {
     .map(([name, t]) => ({ name, sessions: t.sessions.size, uses: t.uses, lastUsed: t.last }))
     .sort((a, b) => b.sessions - a.sessions || b.uses - a.uses || a.name.localeCompare(b.name));
 
+  const useRows = [...rows.values()];
+  const { perf, active } = cost(input, useRows, resolve);
   return {
     window,
     generatedAt,
     hosts: hosts(payloads, offline),
     sources: payloads.flatMap((p) => p.sources),
     items,
-    rows: [...rows.values()],
+    rows: useRows,
     unlisted,
     excluded,
-    perf: null,
-    active: [],
+    perf,
+    active,
   };
 }
