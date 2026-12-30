@@ -56,7 +56,7 @@
 ## Test ledger
 | new test | old tests it overlaps | merge target | consolidate ticket |
 |---|---|---|---|
-| `test/uses/detect-loads.test.ts` | none — searched `detectToolUse` in `test/uses/detect*.test.ts` (they assert uses, not refs) | - | - |
+| `test/uses/detect-loads.test.ts` (same tool calls, refs and searches) | `test/uses/detect*.test.ts` (same walker, uses only) | both stay: other output, other rule version | BN-141 |
 | `test_usage_heatmap.py` levels 100+/200+/500+ | same file, the tests of the 5 level legends | same file: the old level assertions are replaced | BN-141 |
 
 ## Family table
@@ -124,6 +124,7 @@ export interface LoadRow {
   route: LoadRoute;               // of the first item step
   calls: number; requests: number; searches: number; refs: number;     // calls, requests = sums of the shares
   waitMs: number | null;          // sum over the distinct requests of the load; null = one of them is not measured
+  waitShareMs: number | null;     // its part of those waits (R4); this one is summed for total time
   tokens: number;                 // all text of the load
   usd: { text: number; requests: number; kept: number };
 }
@@ -145,7 +146,7 @@ Rules:
 - R1 Price of a load [U3][U4]: `text` = tokens × write rate. `requests` = Σ context × share × read rate (what the extra model requests cost). `kept` = Σ tokens × `after` × read rate (the text stays in the context). Output tokens are not counted (stated on the page).
 - R2 Price of a list: `text` = sent tokens × write rate; `kept` = carried tokens × read rate. Lists and loads use the same three terms, so they can be compared.
 - R3 Loads: steps of one thread by time. An item step opens a load, or continues the open load of the same item within `SAME_LOAD_MS` of its last step. A search goes to the next item load of the thread that starts within `SEARCH_BEFORE_MS`. A `ref` of a skill goes to the last load of that skill in the thread. A `ref` of a cmd goes to the latest earlier load in the thread whose item (1) names that file, else (2) names its folder, else (3) has the folder as its family or name prefix (`<folder>` or `<folder>-…`). (1) and (2) use the text of the catalog file on the hub. No match = `loose`.
-- R4 A request with two loads is waited for once: totals of time use `waitMs × share of the load in that request`; the time of one load uses the full wait. Row field `waitShareMs: number | null` carries the first.
+- R4 A request that loads two items is waited for once: total time sums `waitShareMs`; the time of one load (p50, p90, spread) uses the full `waitMs`. `waitShareMs` = Σ over its steps of waitMs × share of all load steps of that request that belong to this load.
 - R5 `inline` = text that was in the context without a tool call: hook marker blocks and the expansion after `<command-name>`. waitMs 0, share 0, calls 0. It shows what "already there" costs [U2].
 - R6 Names resolve with the resolver of round 1 (`report.ts::resolver`, now exported); unknown names are left out of `loads` and counted in `loose`.
 - R7 `edit` and `scan` uses are no loads. A load that round 1 leaves out as maintenance (read before an edit in the same session) stays in the cost: it was paid. The page says so.
