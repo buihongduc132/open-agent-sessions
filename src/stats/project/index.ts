@@ -1,3 +1,4 @@
+import type { MountIo } from "../../shared/mounts";
 /**
  * Plan Task 2 [U2]. Project axis: one rule, one function (G5).
  */
@@ -5,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 
 export interface ResolveProjectOptions {
+  io?: MountIo;
   /** Injected `git rev-parse --git-common-dir` runner (returns the common dir or null); default spawns git (2 s timeout). */
   gitCommonDir?: (realCwd: string) => string | null;
   /** Per-run memo keyed by realpath(cwd); default module-level Map. */
@@ -66,4 +68,8 @@ export function resolveProject(cwd: string | null | undefined, opts: ResolveProj
 /** Clears the default module-level memo (tests). */
 export function clearProjectMemo(): void {
   defaultMemo.clear();
+}
+
+export function projectOf(cwd: string | null | undefined, opts?: ResolveProjectOptions): { project: string | null; netCwd?: string } {
+  throw new Error("not implemented");
 }

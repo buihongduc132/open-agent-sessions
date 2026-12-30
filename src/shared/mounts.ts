@@ -97,3 +97,7 @@ export function networkTarget(path: string, io: MountIo = realIo): string | null
 }
 
 export const isNetworkPath = (path: string, io?: MountIo): boolean => networkTarget(path, io) !== null;
+
+export function withMountIo<T>(io: MountIo | undefined, fn: () => T): T {
+  throw new Error("not implemented");
+}
