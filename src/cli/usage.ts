@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { defaultProjectMemoryPath } from "../stats/project/memory";
 /**
  * `oas usage` (plan R12): fleet tokens / cost / quota rollup by host, provider, model, project, ticket, topic.
  */
@@ -171,8 +173,8 @@ export async function runUsage(argv: Record<string, unknown>, io: UsageIo = defa
     let collected: { payloads: UsagePayload[]; offline: { name: string; error: string }[] };
     if (deps.collect) collected = await deps.collect(window);
     else {
-      const { config, registry } = loadUsageRuntime();
-      const opts = { quotaPath: args.quotaPath };
+      const { config, registry, skipped } = loadUsageRuntime();
+      const opts = { quotaPath: args.quotaPath, skipped, memoryPath: defaultProjectMemoryPath(process.env.HOME || homedir()) };
       collected = args.localOnly || args.format === "events"
         ? { payloads: [collectLocalUsage(registry, resolveHostName(config), window, opts)], offline: [] }
         : await collectFleetUsage(config, registry, window, opts);

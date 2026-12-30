@@ -15,6 +15,7 @@ export type UsageFormat = (typeof USAGE_FORMATS)[number];
 export type Granularity = "request" | "session";
 
 export interface UsageEvent {
+  netCwd?: string;
   host: string;
   agent: string;
   alias: string;
@@ -56,6 +57,7 @@ export interface Amount {
  * raw = superseded + outOfWindow + undated + shipped   (shipped = events in the payload from this source)
  */
 export interface SourceTotal {
+  netPath?: string;
   host: string;
   /** `<agent>:<alias>` */
   source: string;

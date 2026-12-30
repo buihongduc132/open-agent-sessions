@@ -5,7 +5,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { asRecord, asString, readJsonl, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import type { AdapterSessionStats } from "../stats/types";
 import { Acc, base, measured, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
@@ -48,9 +48,9 @@ export function extractPiUsage(files: string[], ctx: ExtractCtx): ExtractResult 
           measuredUsd: measured(asRecord(usage.cost)?.total),
         } });
       }
-      const project = resolveProject(cwd);
+      const identity = projectOf(cwd);
       // responseId is provider-global; an entry id is unique only inside one session file.
-      for (const p of pending) acc.push({ ...p.ev, sessionId, project, requestId: p.responseId ?? `${sessionId}#${p.entryId}` });
+      for (const p of pending) acc.push({ ...p.ev, sessionId, ...identity, requestId: p.responseId ?? `${sessionId}#${p.entryId}` });
     } catch (error) {
       acc.fail(`${file}: ${(error as Error).message}`);
     }
@@ -72,7 +72,7 @@ export function providerFromModel(model: string | null): string | null {
   return null;
 }
 
-/** conversation_id -> basename of its first workspace URI. Missing / bad DB -> empty map. */
+/** conversation_id -> path of its first workspace URI. Missing / bad DB -> empty map. */
 export function agyProjects(root: string): Map<string, string> {
   const out = new Map<string, string>();
   const path = join(root, "conversation_summaries.db");
@@ -84,7 +84,7 @@ export function agyProjects(root: string): Map<string, string> {
       try {
         const first = (JSON.parse(r.workspace_uris) as unknown[])[0];
         if (typeof first !== "string") continue;
-        const name = basename(decodeURIComponent(new URL(first).pathname).replace(/\/+$/, ""));
+        const name = decodeURIComponent(new URL(first).pathname);
         if (name) out.set(r.conversation_id, name);
       } catch {
         // unparsable URI list
@@ -133,7 +133,7 @@ export function extractAntigravityUsage(root: string, ctx: ExtractCtx): ExtractR
           ts: toIso(rec.created_at) ?? null,
           provider: providerFromModel(model),
           model,
-          project: projects.get(sid) ?? null,
+          ...projectOf(projects.get(sid)),
           input: n(rec.input_tokens),
           output: n(rec.output_tokens),
           cacheRead: n(rec.cache_read_tokens),

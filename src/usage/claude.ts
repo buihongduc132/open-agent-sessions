@@ -1,3 +1,4 @@
+import { networkTarget } from "../shared/mounts";
 /**
  * Claude usage extractor (plan R2): one request-level event per `message.id`; the last streamed record wins,
  * earlier ones count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
@@ -9,7 +10,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
 import { canResume, headHash, tailHash } from "../shared/file-resume";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
@@ -47,12 +48,13 @@ export function claudeUsageCachePath(alias: string, baseDir?: string): string {
 
 /** JSON-file cache (mode 0600). Unreadable / other-version file = empty cache. */
 export function claudeUsageCache(path: string): ClaudeUsageCache {
+  const local = !networkTarget(path);
   let map: Map<string, FileEntry> | null = null;
   const load = () => {
     if (map) return map;
     map = new Map();
     try {
-      if (existsSync(path)) {
+      if (local && existsSync(path)) {
         const raw = JSON.parse(readFileSync(path, "utf8"));
         if (raw?.v === CACHE_VERSION && raw.files && typeof raw.files === "object") {
           for (const [k, v] of Object.entries(raw.files as Record<string, FileEntry>)) map.set(k, v);
@@ -67,6 +69,7 @@ export function claudeUsageCache(path: string): ClaudeUsageCache {
     get: (f) => load().get(f),
     set: (f, e) => void load().set(f, e),
     flush(keep) {
+      if (!local) return;
       const m = load();
       for (const k of [...m.keys()]) if (!keep.has(k)) m.delete(k);
       try {
@@ -196,7 +199,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
       keep.add(file);
       const entry = fileEntry(file, cache);
       const sessionId = entry.sessionId ?? basename(file, ".jsonl");
-      const project = resolveProject(entry.cwd);
+      const identity = projectOf(entry.cwd);
       const byId = new Map<string, UsageEvent[]>();
       for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h] of entry.recs) {
         const id = rid.startsWith("#anon") ? `${sessionId}${rid}` : rid;
@@ -206,7 +209,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
           granularity: "request",
           ts,
           model,
-          project,
+          ...identity,
           input,
           output: nonNeg(out - thinking),
           reasoning: thinking,
