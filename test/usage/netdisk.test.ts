@@ -166,3 +166,98 @@ test("old peer payload merges unchanged", async () => {
   expect(report.totals.tokens.total).toBe(11);
   expect(report.reconcile).toMatchObject({ failedSources: [], complete: true });
 });
+
+import fs from "node:fs";
+import * as namedFs from "node:fs";
+import { runUsage } from "../../src/cli/usage";
+import { realIo, withMountIo } from "../../src/shared/mounts";
+import * as collection from "../../src/usage/collect";
+import { extractCodexUsage } from "../../src/usage/extract";
+import { usageRegistry } from "../../src/usage/stores/net";
+import { BOARD, IN_S, codexDb, codexRollout } from "./fixtures";
+
+const fakeNfs = () => ({ ...realIo, mounts: () => mountTable([[nfs, "nfs4"]]) });
+
+test("local Codex database uses session totals without probing a network rollout", () => {
+  const rollout = codexRollout(join(nfs, "rollout.jsonl"), [
+    { ts: IN, input: 30, cached: 0, output: 5, reasoning: 0 },
+  ]);
+  const db = codexDb(join(root, "state_5.sqlite"), [{ id: "thread", tokens: 777, updated: IN_S, rollout }]);
+  const probes = spyOn(namedFs, "existsSync");
+  try {
+    const result = withMountIo(fakeNfs(), () => extractCodexUsage(db, ctx("codex")));
+    expect({
+      probed: probes.mock.calls.some(([path]) => path === rollout),
+      events: result.events,
+      requestSessions: result.requestSessions,
+    }).toEqual({
+      probed: false,
+      events: [expect.objectContaining({ sessionId: "thread", granularity: "session", requestId: null, totalOnly: 777 })],
+      requestSessions: [],
+    });
+  } finally {
+    probes.mockRestore();
+  }
+});
+
+test("local Pi root skips a network slug and reports incomplete usage while keeping local turns", () => {
+  const sessions = join(root, "sessions");
+  const slug = join(sessions, "remote");
+  piFile(join(sessions, "local", "a.jsonl"), "local", [{ id: "a", input: 17, output: 6 }]);
+  piFile(join(nfs, "slug", "b.jsonl"), "remote", [{ id: "b", input: 99, output: 8 }]);
+  linkStore(slug, join(nfs, "slug"));
+  const stats = spyOn(fs, "statSync");
+  const reads = spyOn(fs, "readdirSync");
+  try {
+    const usage = withMountIo(fakeNfs(), () => {
+      const registry = usageRegistry({ agents: [{ agent: "pi", alias: "pi", enabled: true, path: sessions }] }, root);
+      return collection.collectLocalUsage(registry, "main2", WINDOW, {
+        stateDir: join(root, "state"), quotaPath: join(root, "quota.json"),
+      });
+    });
+    const report = buildUsageReport({
+      payloads: [usage], offline: [], groupBy: ["host"], window: WINDOW, board: null,
+      boardPath: "/board", prices: PRICES, generatedAt: IN,
+    });
+    const paths = [...stats.mock.calls, ...reads.mock.calls].map(([path]) => String(path));
+    expect({
+      calls: [...below(paths, slug), ...below(paths, nfs)],
+      sessions: usage.events.map((event) => event.sessionId),
+      tokens: report.totals.tokens.total,
+      failedSources: report.reconcile.failedSources,
+      complete: report.reconcile.complete,
+    }).toEqual({ calls: [], sessions: ["local"], tokens: 23, failedSources: ["main2/pi:pi"], complete: false });
+  } finally {
+    reads.mockRestore();
+    stats.mockRestore();
+  }
+});
+
+test("runUsage marks a network board unavailable without probing or reading the snapshot", async () => {
+  const boardPath = writeText(join(nfs, "board.json"), JSON.stringify(BOARD));
+  // withMountIo restores the previous IO synchronously. Keep runUsage on its synchronous local-only path.
+  const runtime = spyOn(collection, "loadUsageRuntime").mockReturnValue({
+    config: { agents: [], host_name: "main2" }, registry: { adapters: [] }, skipped: [],
+  });
+  const localUsage = spyOn(collection, "collectLocalUsage").mockReturnValue(payload("main2"));
+  const probes = spyOn(namedFs, "existsSync");
+  const reads = spyOn(namedFs, "readFileSync");
+  try {
+    let out = "";
+    const code = await withMountIo(fakeNfs(), () => runUsage(
+      { ...WINDOW, format: "json", "local-only": true, "board-snapshot": boardPath },
+      { out: (s) => { out += s; }, err: (s) => { throw new Error(s); } },
+    ));
+    expect(code).toBe(0);
+    expect({
+      probed: probes.mock.calls.some(([path]) => path === boardPath),
+      read: reads.mock.calls.some(([path]) => path === boardPath),
+      attribution: JSON.parse(out).attribution,
+    }).toMatchObject({ probed: false, read: false, attribution: { boardAvailable: false, boardCapturedAt: null, boardPath } });
+  } finally {
+    reads.mockRestore();
+    probes.mockRestore();
+    localUsage.mockRestore();
+    runtime.mockRestore();
+  }
+});
