@@ -155,7 +155,7 @@ function buildHermesAdapter(
         )
         .all();
 
-      return rows.map((row) => mapSessionSummary(db, row, entry.alias, label)).sort((a, b) =>
+      return mapSessionSummaries(db, rows, entry.alias, label).sort((a, b) =>
         b.updated_at.localeCompare(a.updated_at)
       );
     },
@@ -175,7 +175,7 @@ function buildHermesAdapter(
         ? db.query<SessionRow, [number, number, number]>(sql).all(sinceSec, untilSec, effectiveLimit)
         : db.query<SessionRow, [number, number]>(sql).all(sinceSec, untilSec);
 
-      return rows.map((row) => mapSessionSummary(db, row, entry.alias, label)).sort((a, b) =>
+      return mapSessionSummaries(db, rows, entry.alias, label).sort((a, b) =>
         b.updated_at.localeCompare(a.updated_at)
       );
     },
@@ -344,6 +344,89 @@ function buildHermesAdapter(
 // ---------------------------------------------------------------------------
 
 const MAX_TITLE_LENGTH = 80;
+const TITLE_QUERY_CHUNK_SIZE = 500;
+
+function formatDerivedTitle(content: string | null | undefined, sessionId: string, label: string): string {
+  if (content) {
+    const text = content.replace(/\n/g, " ").trim();
+    if (text.length > MAX_TITLE_LENGTH) {
+      return text.slice(0, MAX_TITLE_LENGTH - 3) + "...";
+    }
+    return text;
+  }
+  return `${label} session ${sessionId}`;
+}
+
+function mapSessionSummaries(
+  db: Database,
+  rows: SessionRow[],
+  alias: string,
+  label: string
+): SessionSummary[] {
+  if (rows.length === 0) {
+    return [];
+  }
+
+  const latestMsgBySession = new Map<string, number>();
+  if (rows.some((row) => row.ended_at == null)) {
+    const latestRows = db
+      .query<{ session_id: string; ts: number | null }, []>(
+        "SELECT session_id, MAX(timestamp) AS ts FROM messages GROUP BY session_id"
+      )
+      .all();
+    for (const r of latestRows) {
+      if (r.ts != null) {
+        latestMsgBySession.set(r.session_id, r.ts);
+      }
+    }
+  }
+
+  const firstUserContentBySession = new Map<string, string>();
+  const nullTitleIds = rows.filter((row) => !row.title).map((row) => row.id);
+  if (nullTitleIds.length > 0) {
+    try {
+      for (let i = 0; i < nullTitleIds.length; i += TITLE_QUERY_CHUNK_SIZE) {
+        const chunk = nullTitleIds.slice(i, i + TITLE_QUERY_CHUNK_SIZE);
+        const placeholders = chunk.map(() => "?").join(", ");
+        const msgRows = db
+          .query<{ session_id: string; content: string }, string[]>(
+            `SELECT session_id, content FROM messages WHERE session_id IN (${placeholders}) AND role = 'user' AND content IS NOT NULL ORDER BY session_id, timestamp ASC`
+          )
+          .all(...chunk);
+        for (const msg of msgRows) {
+          if (!firstUserContentBySession.has(msg.session_id)) {
+            firstUserContentBySession.set(msg.session_id, msg.content);
+          }
+        }
+      }
+    } catch {
+      // Fall through to default titles
+    }
+  }
+
+  return rows.map((row) => {
+    const title = row.title || formatDerivedTitle(firstUserContentBySession.get(row.id), row.id, label);
+    let updatedAtMs: number;
+    if (row.ended_at != null) {
+      updatedAtMs = row.ended_at * 1000;
+    } else {
+      const latestTs = latestMsgBySession.get(row.id);
+      updatedAtMs = latestTs ? latestTs * 1000 : row.started_at * 1000;
+    }
+
+    return {
+      id: row.id,
+      agent: "hermes" as AgentKind,
+      alias,
+      title,
+      created_at: new Date(row.started_at * 1000).toISOString(),
+      updated_at: new Date(updatedAtMs).toISOString(),
+      message_count: row.message_count,
+      storage: "db",
+      ...(row.parent_session_id ? { parentSessionId: row.parent_session_id } : {}),
+    };
+  });
+}
 
 function mapSessionSummary(
   db: Database,
@@ -395,13 +478,7 @@ function deriveTitleFromFirstUserMessage(
       )
       .get(sessionId);
 
-    if (row?.content) {
-      const text = row.content.replace(/\n/g, " ").trim();
-      if (text.length > MAX_TITLE_LENGTH) {
-        return text.slice(0, MAX_TITLE_LENGTH - 3) + "...";
-      }
-      return text;
-    }
+    return formatDerivedTitle(row?.content, sessionId, label);
   } catch {
     // Fall through to default
   }
