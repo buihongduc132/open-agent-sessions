@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { activeDurationMs } from "../src/stats/duration";
 import { clearProjectMemo, resolveProject } from "../src/stats/project";
+import { clearProjectMemory, loadProjectMemory, saveProjectMemory } from "../src/stats/project/memory";
 import { classifyTool } from "../src/stats/tools";
 
 describe("activeDurationMs (T2, G3)", () => {
@@ -159,5 +160,49 @@ describe("resolveProject (T2, G5)", () => {
     expect(resolveProject(dir)).toBe("m");
     expect(() => clearProjectMemo()).not.toThrow();
     expect(resolveProject(dir)).toBe("m");
+  });
+
+  test.each([
+    ["/x/bhd/beet-orches/components/mod-contractor-payment-wt-w4-456-prod/backend/src", "mod-contractor-payment"],
+    ["/x/bhd/vendor-omo-wt-opus56", "vendor-omo"],
+    ["/x/bhd/beet-orches/.wt-bo525-f5", "beet-orches"],
+    ["/x/repo.wt-feature/sub", "repo"],
+    ["/x/repo/.worktrees/feat-a/src", "repo"],
+    ["/x/repo/.claude/worktrees/agent-1", "repo"],
+    ["/x/home/.local/state/slack-goal/work/632df7b0b711", "slack-goal"],
+    ["/x/bhd/plain/gone", "gone"],
+  ])("non-git dir %s -> %s", (cwd, want) => {
+    expect(resolveProject(cwd, { memo: new Map() })).toBe(want);
+  });
+
+  test("an existing git repo named tool-wt-bar keeps its name", () => {
+    const repo = join(root, "tool-wt-bar");
+    git(root, "init", "-q", repo);
+    expect(resolveProject(repo)).toBe("tool-wt-bar");
+  });
+
+  test("a removed central worktree keeps its repo name", () => {
+    const repo = join(root, "repo1");
+    const wt = join(root, "worktrees", "cfg-x");
+    const sub = join(wt, "sub");
+    const file = join(root, "projects.json");
+    git(root, "init", "-q", repo);
+    git(repo, "commit", "-q", "--allow-empty", "-m", "init");
+    git(repo, "worktree", "add", "-q", "--detach", wt);
+    mkdirSync(sub);
+    expect(resolveProject(sub)).toBe("repo1");
+    saveProjectMemory(file);
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    clearProjectMemo();
+    clearProjectMemory();
+    git(repo, "worktree", "remove", wt);
+    try {
+      loadProjectMemory(file);
+      for (const dir of [sub, wt, join(wt, "never-seen")]) {
+        expect(resolveProject(dir, { memo: new Map() })).toBe("repo1");
+      }
+    } finally {
+      clearProjectMemory();
+    }
   });
 });
