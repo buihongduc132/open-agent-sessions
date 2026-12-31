@@ -1,3 +1,4 @@
+import { sharedRoots } from "./stores/roots";
 /**
  * Local + fleet collection for `oas usage` (plan R6c, R10). Remote hosts run
  * `<oas> usage --local-only --format events --since X --until Y` over the shared ssh runner.
@@ -30,6 +31,7 @@ export interface LocalUsageOpts {
 }
 
 export interface FleetUsageOpts extends LocalUsageOpts {
+  sharedRoots?: string[];
   runRemote?: (host: HostEntry, args: string[]) => Promise<RemoteStatsRun>;
 }
 
@@ -146,7 +148,8 @@ export async function collectFleetUsage(
     } else payloads.push(r);
   });
   withMountIo(opts.io, () => {
-    adoptSharedStores(payloads, (agents) => readUsage(usageRegistry({ agents }, process.cwd()), host, window), opts.io, config.agents);
+    const roots = opts.sharedRoots ?? (opts.runRemote ? undefined : sharedRoots());
+    adoptSharedStores(payloads, (agents) => readUsage(usageRegistry({ agents }, process.cwd()), host, window), opts.io, config.agents, roots);
     if (opts.memoryPath) saveProjectMemory(opts.memoryPath);
   });
   return { payloads, offline };

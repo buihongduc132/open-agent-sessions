@@ -26,5 +26,5 @@ export function nameOfNetworkPath(path: string): string | null {
   const parts = path.split("/").filter(Boolean);
   const at = parts.indexOf("worktrees");
   const ticket = deletedCheckout(path);
-  return nameFromMarker(path) ?? (ticket !== undefined ? ticket : (at >= 0 ? parts[at + 1] : undefined) ?? parts.at(-1) ?? null);
+  return ticket ?? nameFromMarker(path) ?? (ticket !== undefined ? ticket : (at >= 0 ? parts[at + 1] : undefined) ?? parts.at(-1) ?? null);
 }

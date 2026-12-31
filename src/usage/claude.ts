@@ -40,7 +40,7 @@ export interface ClaudeUsageCache {
   flush(keep: Set<string>): void;
 }
 
-const CACHE_VERSION = 4;
+const CACHE_VERSION = 5;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -154,14 +154,14 @@ function parseLine(line: string, entry: FileEntry): void {
   if (entry.sessionId === null) entry.sessionId = asString(rec.sessionId) ?? null;
   if (rec.type !== "assistant") return;
   const message = asRecord(rec.message);
-  if (!message) return;
+  if (!message || rec.isApiErrorMessage || rec.isMeta || message.error ||
+    message.model === "<synthetic>" || message.stop_reason === "error") return;
   const counts = asRecord(message.usage);
   if (!counts) {
     const content = message.content;
     const hasContent = Array.isArray(content) ? content.length > 0 : !!asString(content);
-    if (rec.isApiErrorMessage || rec.isMeta || message.error || message.model === "<synthetic>" ||
-      message.role !== "assistant" || !asString(message.id) || !asString(message.model) ||
-      message.stop_reason === null || message.stop_reason === "error" ||
+    if (message.role !== "assistant" || !asString(message.id) || !asString(message.model) ||
+      message.stop_reason === null ||
       (!message.stop_reason && !hasContent)) return;
   }
   const u = counts ?? {};

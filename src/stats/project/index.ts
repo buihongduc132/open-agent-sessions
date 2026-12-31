@@ -91,7 +91,7 @@ function localProject(cwd: string, opts: ResolveProjectOptions, memo: Map<string
     }
   } else {
     const ticket = deletedCheckout(cwd);
-    name = recallExact(cwd) ?? recallWorktreeRoot(cwd) ?? nameFromMarker(cwd) ??
+    name = recallExact(cwd) ?? recallWorktreeRoot(cwd) ?? ticket ?? nameFromMarker(cwd) ??
       (ticket !== undefined ? ticket : basename(real) || null);
   }
   memo.set(real, name);
