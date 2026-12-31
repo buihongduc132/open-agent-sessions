@@ -285,10 +285,13 @@ Live data of that version (page of 2026-12-31T00:19Z, 741 items):
 
 ## Results (2026-12-31, lead session 2c4e20a4 after 3aa406f4 stopped on quota)
 - Points of A1: (1) a tool step never joins an inline load (RED `aa2ddd3`, `4062691`): 1,611 inline loads on real data, 0 with calls. A `ref` whose item has only an inline load opens a load with route file. (2) 4,524 loose searches: in a sample of 400, 95 % are `grep` / `rg` / `ls` inside longer shell commands, 3,160 have no later load in their session: work on the files, not a search for a load. (3) `unread` names the store count.
-- RT1 `5e1306f`, RT2 `d64d28e` + `449b8b6`: both checks are empty. Full `oas` suite: 19 failures, main has 22; none in uses or usage.
-- T5, same cut of 40 transcripts, step by step (time, wait, share, calls, size, context, after): claude 179 of 179 equal, codex 159 of 159 equal. List sizes differ by one line break per line. hermes: the counter found that a compaction rewrites rows with new times; fixed (RED `dd8a577`, `1052a5c`): 536 requests and 23 steps, equal to the counter without copies. A compaction of hermes sends its list again (R2).
+- RT1 `5e1306f`, RT2 `d64d28e` + `449b8b6`: both checks are empty. Full `oas` suite: 19-21 failures, main has 22; none in uses or usage. Those absent from the main run are 90 s timeouts at host load 35-46.
+- T5, same cut of 40 transcripts, step by step (time, wait, share, calls, size, context, after): claude 179 of 179 equal, codex 159 of 159 equal. List sizes differ by the line break of each line and by how category lines are counted. Loads: compared by @V, 128 of 133 equal. hermes: the counter found that a compaction rewrites rows with new times; fixed (RED `dd8a577`, `1052a5c`): 536 requests and 23 steps, equal in number to the counter without copies; `after` differs on 7 steps, because the counter goes on over a compaction. A compaction of hermes sends its list again (R2).
 - A6: 30 / 89 / 176 items for 7 / 14 / 30 days, equal to the count from `addedAt`. A7: 748 of 748 items and 8,599 rows equal to main on the same events.
 - First pass on main4: 4 min 14 s and 5 min 25 s, 0.8 GB; next pass 2-5 s.
 
+- @V on work, round 1 (`af23a5abb5a1281be`): "REJECT: 1 blocker. The headline \"List + loads, per use\" is wrong". Uses without measured cost (antigravity, zcode) were in the divisor. Fixed with N5 (sessions without a list are named), N6 (a sub-agent is a session of its own in list figures), N10 (shell text in file names): RED `0a020b5`, `a6db1e5`, then GREEN.
+
 ## Signoff
+- Plan rev 6 (`0c5f762`): @V `a9005a28c9556cf51`, 2026-12-31T01:29Z: "**APPROVE** plan rev 6 (`0c5f762`), with Amendment A1: **good to build**, no blocking finding."
 - Plan rev 4 (`649ecf6`): @V `a9005a28c9556cf51`, 2026-12-30T13:15Z: "**APPROVE** plan rev 4 (`649ecf6`): **good to build**, no blocking finding." Rev 1-3 were rejected (8, 1 and 1 findings, all repaired).
