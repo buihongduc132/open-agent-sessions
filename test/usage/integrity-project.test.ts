@@ -89,7 +89,7 @@ test("deleted ticket checkouts use memory or suffix evidence without generating 
   rememberProject(paths[0], "paperclip-configuration");
   const r = projects(...paths);
   expect(r.groups.every(g => ["paperclip-configuration", "unattributed"].includes(g.key.project!))).toBeTrue();
-  expect([5, 7]).toContain(r.groups.find(g => g.key.project === "paperclip-configuration")?.tokens.total);
+  expect(r.groups.find(g => g.key.project === "paperclip-configuration")?.tokens.total).toBe(5);
 });
 
 for (const name of ["DYS-26", "wt-DYS-26"]) {
