@@ -13,8 +13,9 @@ export interface ResolveProjectOptions {
   memo?: Map<string, string | null>;
 }
 
-import { nameFromMarker, nameOfNetworkPath } from "./from-path";
-import { recallExact, recallWorktreeRoot, rememberProject } from "./memory";
+import { gitIdentity, clearGitIdentities } from "./identity";
+import { deletedCheckout, nameFromMarker, nameOfNetworkPath } from "./from-path";
+import { recallId, recallExact, recallWorktreeRoot, rememberProject } from "./memory";
 
 function spawnGitCommonDir(realCwd: string): string | null {
   try {
@@ -38,11 +39,12 @@ export function resolveProject(cwd: string | null | undefined, opts: ResolveProj
 
 export function clearProjectMemo(): void {
   const state = stateOf(realIo);
+  clearGitIdentities();
   state.projects.clear();
   state.targets.clear();
 }
 
-export function projectOf(cwd: string | null | undefined, opts: ResolveProjectOptions = {}): { project: string | null; netCwd?: string } {
+export function projectOf(cwd: string | null | undefined, opts: ResolveProjectOptions = {}): { project: string | null; projectId?: string; netCwd?: string } {
   if (typeof cwd !== "string" || !cwd.trim()) return { project: null };
   const io = opts.io ?? currentMountIo;
   const { projects, targets } = stateOf(io);
@@ -51,7 +53,9 @@ export function projectOf(cwd: string | null | undefined, opts: ResolveProjectOp
   const netCwd = targets.get(cwd);
   if (!memo.has(cwd)) memo.set(cwd, netCwd ? nameOfNetworkPath(netCwd) : localProject(cwd, opts, memo));
   const project = memo.get(cwd) ?? null;
-  return netCwd ? { project, netCwd } : { project };
+  if (netCwd) return { project, netCwd };
+  const projectId = recallId(cwd, project);
+  return projectId ? { project, projectId } : { project };
 }
 
 function localProject(cwd: string, opts: ResolveProjectOptions, memo: Map<string, string | null>): string | null {
@@ -61,7 +65,12 @@ function localProject(cwd: string, opts: ResolveProjectOptions, memo: Map<string
   } catch {
     // keep the input path
   }
-  if (memo.has(real)) return memo.get(real) ?? null;
+  if (memo.has(real)) {
+    const name = memo.get(real) ?? null;
+    const id = recallId(real, name);
+    if (id && name) rememberProject(cwd, name, id);
+    return name;
+  }
   const runner = opts.gitCommonDir ?? spawnGitCommonDir;
   let name: string | null;
   const common = runner(real);
@@ -75,9 +84,15 @@ function localProject(cwd: string, opts: ResolveProjectOptions, memo: Map<string
     // <repo>/.git -> <repo>; bare repo dir (<repo>.git or <repo>) -> its own name without .git
     const holder = basename(commonReal) === ".git" ? dirname(commonReal) : commonReal;
     name = basename(holder).replace(/\.git$/, "") || null;
-    if (name) rememberProject(cwd, name);
+    if (name) {
+      const id = gitIdentity(commonReal, opts.io);
+      rememberProject(cwd, name, id);
+      if (real !== cwd) rememberProject(real, name, id);
+    }
   } else {
-    name = recallExact(cwd) ?? nameFromMarker(cwd) ?? recallWorktreeRoot(cwd) ?? (basename(real) || null);
+    const ticket = deletedCheckout(cwd);
+    name = recallExact(cwd) ?? recallWorktreeRoot(cwd) ?? nameFromMarker(cwd) ??
+      (ticket !== undefined ? ticket : basename(real) || null);
   }
   memo.set(real, name);
   return name;

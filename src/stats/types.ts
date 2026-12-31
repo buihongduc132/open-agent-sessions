@@ -41,6 +41,7 @@ export interface SessionStats {
   agent: AgentKind;
   alias: string;
   project: string | null;
+  projectId?: string;
   model: string | null;
   started: string | null; // ISO
   ended: string | null; // ISO

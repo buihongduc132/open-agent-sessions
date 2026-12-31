@@ -1,3 +1,4 @@
+import { contentEvidence, markCopies, tokenFallback } from "./evidence";
 import { networkTarget } from "../shared/mounts";
 /**
  * Claude usage extractor (plan R2): one request-level event per `message.id`; the last streamed record wins,
@@ -14,8 +15,8 @@ import { projectOf } from "../stats/project";
 import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
-/** [id, ts, model, input, outputTokens, thinking, cacheRead, cacheWrite, cacheWrite1h] */
-type Rec = [string, string | null, string | null, number, number, number, number, number, number];
+/** [id, ts, model, input, outputTokens, thinking, cacheRead, cacheWrite, cacheWrite1h, knownKinds, evidence, total] */
+type Rec = [string, string | null, string | null, number, number, number, number, number, number, boolean, string | null, number | null];
 
 interface FileEntry {
   size: number;
@@ -38,7 +39,7 @@ export interface ClaudeUsageCache {
   flush(keep: Set<string>): void;
 }
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 3;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -165,6 +166,9 @@ function parseLine(line: string, entry: FileEntry): void {
     n(u.cache_read_input_tokens),
     cw,
     Math.min(cw, n(asRecord(u.cache_creation)?.ephemeral_1h_input_tokens)),
+    [u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, asRecord(u.output_tokens_details)?.thinking_tokens].some(Number.isFinite),
+    asString(message.id) ? null : contentEvidence(message.content) ?? null,
+    typeof u.total_tokens === "number" ? u.total_tokens : null,
   ]);
 }
 
@@ -201,7 +205,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
       const sessionId = entry.sessionId ?? basename(file, ".jsonl");
       const identity = projectOf(entry.cwd);
       const byId = new Map<string, UsageEvent[]>();
-      for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h] of entry.recs) {
+      for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h, known, evidence, total] of entry.recs) {
         const id = rid.startsWith("#anon") ? `${sessionId}${rid}` : rid;
         const ev: UsageEvent = {
           ...base(ctx, sessionId),
@@ -216,11 +220,14 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
           cacheRead: cr,
           cacheWrite: cw,
           cacheWrite1h: cw1h,
+          ...(!known && tokenFallback(total)),
+          ...(rid.startsWith("#anon") && { synthetic: true, copyId: evidence ?? undefined }),
         };
         const list = byId.get(id);
         if (list) list.push(ev);
         else byId.set(id, [ev]);
       }
+      if (entry.anon) markCopies([...byId.values()].map(list => list[list.length - 1]));
       for (const list of byId.values()) {
         for (const ev of list.slice(0, -1)) acc.superseded(ev);
         acc.push(list[list.length - 1]);

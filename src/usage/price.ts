@@ -1,3 +1,4 @@
+import { unknownTokens } from "./dedupe";
 /**
  * API list-price estimates (plan R8). Vendored LiteLLM table; see vendor/SOURCE.md.
  */
@@ -38,6 +39,7 @@ export function priceRow(model: string | null, prices: PriceTable): PriceRow | n
  * 1h cache writes at the 1h rate, never the 5m rate.
  */
 export function priceEvent(ev: UsageEvent, prices: PriceTable): { usd: number | null; missingKeys: string[] } {
+  if (unknownTokens(ev)) return { usd: null, missingKeys: ["tokens"] };
   if ((ev.totalOnly ?? 0) > 0) return { usd: null, missingKeys: ["totalOnly"] };
   const any = (ev.input ?? 0) + (ev.output ?? 0) + (ev.reasoning ?? 0) + (ev.cacheRead ?? 0) + (ev.cacheWrite ?? 0);
   if (any === 0) return { usd: 0, missingKeys: [] }; // nothing to price

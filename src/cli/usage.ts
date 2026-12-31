@@ -113,7 +113,7 @@ function table(rows: string[][]): string {
 /** Human table. `~` marks rows whose total includes session-level (time-approximate) tokens. */
 export function formatUsageText(r: UsageReport): string {
   const head = [...r.groupBy, "input", "output", "cacheRead", "cacheWrite", "reasoning", "totalOnly", "total", "measured", "estimated", "unpriced tok"];
-  const line = (key: string[], g: UsageReport["totals"]) => [
+  const line = (key: string[], g: UsageReport["groups"][number]) => [
     ...key,
     int(g.tokens.input),
     int(g.tokens.output),
@@ -129,6 +129,9 @@ export function formatUsageText(r: UsageReport): string {
   const rows = [head, ...r.groups.map((g) => line(r.groupBy.map((a) => g.key[a] ?? ""), g)), line(r.groupBy.map((_, i) => (i === 0 ? "TOTAL" : "")), r.totals)];
   let out = `oas usage ${r.window.since} .. ${r.window.until} (generated ${r.generatedAt})\n\n${table(rows)}`;
   out += "~ = includes session-level totals (time placement approximate). measured = agent-reported cost; estimated = API list price; never summed.\n";
+  if (r.timing.approximate) out += `Approximate timing by ${r.timing.attribution}. ${int(r.timing.approximateTokens)} tokens, ${r.timing.crossingSessions} sessions cross window boundaries.\n`;
+  if (r.totals.unknownTokenEvents) out += `Unknown token counts for ${r.totals.unknownTokenEvents} events. Totals are lower bounds.\n`;
+  if (r.ambiguousCopies) out += "Ambiguous copies retained. Totals may include duplicate sessions.\n";
   const rc = r.reconcile;
   out += `\nreconcile: ${rc.ok ? "ok" : "MISMATCH"} · complete ${rc.complete ? "yes" : "no"} · raw ${int(rc.raw.events)} events / ${int(rc.raw.tokens)} tok · kept ${int(rc.kept.events)} / ${int(rc.kept.tokens)} tok · groups ${int(rc.groupTokens)} tok`;
   if (rc.failedSources.length) out += ` · failed: ${rc.failedSources.join(", ")}`;

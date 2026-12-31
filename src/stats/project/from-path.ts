@@ -11,8 +11,15 @@ export function nameFromMarker(path: string): string | null {
   return null;
 }
 
+// Undefined means ordinary path. A bare ticket has no repository evidence.
+export function deletedCheckout(path: string): string | null | undefined {
+  const ticket = /(?:^|\/)(?:wt-)?[A-Z][A-Z0-9]*-\d+(?:-([^/]+))?(?:\/|$)/.exec(path);
+  return ticket ? ticket[1]?.trim() || null : undefined;
+}
+
 export function nameOfNetworkPath(path: string): string | null {
   const parts = path.split("/").filter(Boolean);
   const at = parts.indexOf("worktrees");
-  return nameFromMarker(path) ?? (at >= 0 ? parts[at + 1] : undefined) ?? parts.at(-1) ?? null;
+  const ticket = deletedCheckout(path);
+  return nameFromMarker(path) ?? (ticket !== undefined ? ticket : (at >= 0 ? parts[at + 1] : undefined) ?? parts.at(-1) ?? null);
 }

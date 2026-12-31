@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { OtherAgentEntry } from "../../config/types";
-import { resolveProject } from "../project";
+import { projectOf } from "../project";
 import { classifyTool } from "../tools";
 import type { AdapterSessionStats } from "../types";
 import { addTo, asNumber, asRecord, asString, bump, emptyTokens, minMaxIso, readJsonl, toIso } from "./common";
@@ -57,12 +57,14 @@ export function extractGrokStats(dir: string, entry: OtherAgentEntry): AdapterSe
     if (messages === null) messages = counted;
   }
 
+  const { project, projectId } = projectOf(asString(info?.cwd));
   const { started, ended } = minMaxIso(times);
   return {
     id: asString(info?.id) ?? basename(dir),
     agent: "grok",
     alias: entry.alias,
-    project: resolveProject(asString(info?.cwd)),
+    project,
+    ...(projectId && { projectId }),
     model,
     started,
     ended,

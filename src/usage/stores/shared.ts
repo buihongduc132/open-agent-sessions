@@ -4,7 +4,7 @@ import { isAbsolute } from "node:path";
 import type { AgentEntry, AgentKind, Config } from "../../config/types";
 import { isAgentKind } from "../../core/constants";
 import { networkTarget, type MountIo } from "../../shared/mounts";
-import { resolveProject } from "../../stats/project";
+import { projectOf } from "../../stats/project";
 import type { SourceTotal, UsagePayload } from "../types";
 import { networkStore, storePathOf } from "./net";
 
@@ -56,7 +56,9 @@ export function adoptSharedStores(
   for (const peer of peers) {
     for (const event of peer.events) {
       if (typeof event.netCwd !== "string" || !isAbsolute(event.netCwd)) continue;
-      event.project = resolveProject(event.netCwd, { io });
+      const ownerProject = projectOf(event.netCwd, { io });
+      event.project = ownerProject.project;
+      event.projectId = ownerProject.projectId;
       delete event.netCwd;
     }
     for (const source of peer.sources) {

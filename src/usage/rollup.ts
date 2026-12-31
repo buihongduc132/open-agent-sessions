@@ -2,7 +2,8 @@
  * Pure fleet rollup (plan R1, R4-R9): dedup -> window (session-level) -> attribute -> price -> group -> reconcile.
  */
 import { attributeTicket } from "./attribute";
-import { dedupeEvents, eventTokens } from "./dedupe";
+import { projectLabels } from "./projects";
+import { ambiguousCopies, dedupeEvents, eventTokens, unknownTokens } from "./dedupe";
 import { priceEvent, type PriceTable } from "./price";
 import type {
   Amount,
@@ -115,24 +116,36 @@ export function buildUsageReport(input: BuildUsageInput): UsageReport {
   const { payloads, offline, groupBy, window, board, prices } = input;
 
   // 1. Dedup across every payload, with pre-window request-session keys from every host.
-  const requestSessions = new Set<string>(payloads.flatMap((p) => p.requestSessions ?? []));
-  const all = payloads.flatMap((p) => p.events);
+  const requestSessions = new Set<string>();
+  const all: UsageEvent[] = [];
+  for (const p of payloads) {
+    for (const session of p.requestSessions ?? []) requestSessions.add(session);
+    for (const ev of p.events) all.push(ev);
+  }
   const { kept: deduped, removed } = dedupeEvents(all, requestSessions);
 
   // 2. Window (session-level only; request-level was windowed at source).
   const rollupOut: UsageEvent[] = [];
   const rollupUndated: UsageEvent[] = [];
   const kept: UsageEvent[] = [];
+  let crossingSessions = 0;
+  let approximate = false;
+  const since = Date.parse(window.since);
+  const until = Date.parse(window.until);
   for (const ev of deduped) {
     if (ev.granularity === "session") {
       if (ev.ts === null) {
         rollupUndated.push(ev);
         continue;
       }
+      const start = ev.startedAt ? Date.parse(ev.startedAt) : NaN;
+      const end = Date.parse(ev.ts);
+      if ((start < since && end >= since) || (start <= until && end > until)) crossingSessions++;
       if (!inWindow(ev.ts, window)) {
         rollupOut.push(ev);
         continue;
       }
+      approximate = true;
     }
     kept.push(ev);
   }
@@ -146,23 +159,28 @@ export function buildUsageReport(input: BuildUsageInput): UsageReport {
       else if (!list.includes(thread)) list.push(thread);
     }
   }
-  const rows: Row[] = kept.map((ev) => {
-    const { ticket, topic } = attributeTicket(ev.sessionId, linksBySession, board);
-    const priced = ev.measuredUsd !== null ? { usd: null, missingKeys: [] } : priceEvent(ev, prices);
-    return {
-      ev,
-      axes: { host: ev.host, provider: providerOf(ev), model: ev.model, project: ev.project, ticket, topic },
-      usd: priced.usd,
-      missingKeys: priced.missingKeys,
-    };
-  });
-
+  const label = projectLabels(kept);
+  const unknownSources = new Set<string>();
+  let unknownTokenEvents = 0;
   // 4. Group.
   const groups = new Map<string, GroupAcc>();
   const totals = newGroup({});
   const unattributed = { project: 0, ticket: 0, topic: 0 };
   const missing = new Map<string, MissingRate>();
-  for (const row of rows) {
+  for (const ev of kept) {
+    const { ticket, topic } = attributeTicket(ev.sessionId, linksBySession, board);
+    const priced = ev.measuredUsd !== null ? { usd: null, missingKeys: [] } : priceEvent(ev, prices);
+    const row: Row = {
+      ev,
+      axes: { host: ev.host, provider: providerOf(ev), model: ev.model, project: label(ev), ticket, topic },
+      usd: priced.usd,
+      missingKeys: priced.missingKeys,
+    };
+
+    if (unknownTokens(ev)) {
+      unknownTokenEvents++;
+      unknownSources.add(sourceKey(ev.host, `${ev.agent}:${ev.alias}`));
+    }
     const key: Partial<Record<UsageAxis, string>> = {};
     for (const axis of groupBy) key[axis] = row.axes[axis] ?? UNATTRIBUTED;
     const id = JSON.stringify(groupBy.map((a) => key[a]));
@@ -223,7 +241,7 @@ export function buildUsageReport(input: BuildUsageInput): UsageReport {
   const sourceList = [...sources.values()];
   const ok = sourceList.every((s) => s.ok) && keptAll.tokens === groupTokens && groupTokens === totals.group.tokens.total;
   const failedSources = [
-    ...sourceList.filter((s) => s.failed !== null).map((s) => sourceKey(s.host, s.source)),
+    ...sourceList.filter((s) => s.failed !== null || unknownSources.has(sourceKey(s.host, s.source))).map((s) => sourceKey(s.host, s.source)),
     ...offline.map((o) => o.name),
   ];
 
@@ -240,7 +258,15 @@ export function buildUsageReport(input: BuildUsageInput): UsageReport {
     generatedAt: input.generatedAt,
     groupBy,
     groups: groupList,
-    totals: totals.group,
+    totals: { ...totals.group, unknownTokenEvents },
+    ambiguousCopies: ambiguousCopies(kept),
+    timing: {
+      attribution: "session end or last update, otherwise start",
+      approximate: approximate || crossingSessions > 0,
+      crossingSessions,
+      approximateTokens: totals.group.tokens.sessionLevel,
+      requestTokens: totals.group.tokens.total - totals.group.tokens.sessionLevel,
+    },
     unattributed,
     missingRates: [...missing.values()].sort((a, b) => b.tokens - a.tokens),
     attribution: {
