@@ -131,9 +131,13 @@ function tally(map: Map<string, Tally>, key: string, use: Use): void {
   t.sessions.add(use.session);
   t.uses++;
   if (use.event.ts > t.last) t.last = use.event.ts;
-  if (use.event.loadCalls !== undefined) t.loadCalls.push(use.event.loadCalls);
-  if (use.event.loadMs !== undefined) t.loadMs.push(use.event.loadMs);
-  if (use.event.loadTokens !== undefined) t.loadTokensTotal += use.event.loadTokens;
+  if (use.event.how === "called" || use.event.how === "read") {
+    const calls = use.event.loadCalls && use.event.loadCalls > 0 ? use.event.loadCalls : 1;
+    t.loadCalls.push(calls);
+    if (use.event.loadMs !== undefined) t.loadMs.push(use.event.loadMs);
+    const tokens = use.event.loadTokens && use.event.loadTokens > 0 ? use.event.loadTokens : Math.ceil((use.item?.bodyBytes ?? 0) / 4);
+    t.loadTokensTotal += tokens;
+  }
 }
 
 function buildItemPerf(t: Tally | undefined, entry: CatalogEntry, totalTurns: number): ItemPerf {
