@@ -73,13 +73,19 @@ function changed(store: FoundStore, files: string[], sinceMs: number, ledger: Pe
   }
 }
 
-/** The complete lines of a file through a reader; a line is parsed only when the reader did not deal with it. */
+/** The strings of read lines are collected late: above this size the collector is run after a chunk. */
+const RSS_LIMIT = 768 * 1024 * 1024;
+
+/**
+ * The complete lines of a file through a reader; a line is parsed only when the reader did not deal with it. Each
+ * line is decoded on its own: a string of a whole chunk stays in memory much longer.
+ */
 function feed(path: string, size: number, reader: LineReader): void {
   const fd = openSync(path, "r");
   try {
-    eachLine(fd, 0, size, (view, buf) => {
-      for (let start = 0, end = view.indexOf("\n"); end >= 0; start = end + 1, end = view.indexOf("\n", start)) {
-        if (reader.raw?.(view.slice(start, end))) continue;
+    eachLine(fd, 0, size, (buf, length) => {
+      for (let start = 0, end = buf.indexOf(10); end >= 0 && end < length; start = end + 1, end = buf.indexOf(10, start)) {
+        if (reader.raw?.(buf.toString("latin1", start, end))) continue;
         let rec: unknown;
         try {
           rec = JSON.parse(buf.toString("utf8", start, end));
@@ -89,6 +95,7 @@ function feed(path: string, size: number, reader: LineReader): void {
         const record = asRecord(rec);
         if (record) reader.push(record);
       }
+      if (process.memoryUsage.rss() > RSS_LIMIT) Bun.gc(true);
     });
   } finally {
     closeSync(fd);

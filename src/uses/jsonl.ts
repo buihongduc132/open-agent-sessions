@@ -47,11 +47,10 @@ function matchLines(lines: string, re: RegExp, skip: readonly string[], onLine: 
 }
 
 /**
- * The complete lines of an open file from byte `from`, in chunks (bounded memory). `onLines` gets each run of lines
- * as a latin1 view (1 byte = 1 char) that ends with a newline, and the buffer it is a view of. Returns the position
- * after the last complete line.
+ * The complete lines of an open file from byte `from`, in chunks (bounded memory). `onLines` gets each run of lines:
+ * the first `length` bytes of `buf`, ending with a newline. Returns the position after the last complete line.
  */
-export function eachLine(fd: number, from: number, size: number, onLines: (view: string, buf: Buffer) => void): number {
+export function eachLine(fd: number, from: number, size: number, onLines: (buf: Buffer, length: number) => void): number {
   let buf = (shared ??= Buffer.allocUnsafe(CHUNK));
   let pos = from;
   while (pos < size) {
@@ -69,7 +68,7 @@ export function eachLine(fd: number, from: number, size: number, onLines: (view:
       buf = Buffer.allocUnsafe(buf.length * 2); // one line longer than the buffer
       continue;
     }
-    onLines(buf.toString("latin1", 0, lastNl + 1), buf);
+    onLines(buf, lastNl + 1);
     pos += lastNl + 1;
     if (buf.length > CHUNK) buf = shared!;
   }
@@ -97,8 +96,8 @@ export function readNewLines(
         : { size: 0, offset: 0, head: "", tail: "", sessionId: null, cwd: null };
     const re = needleRe(needles);
     const marks = ['"type":"api-request-blob"', ...skip];
-    const pos = eachLine(fd, next.offset, size, (view, buf) => {
-      matchLines(view, re, marks, (start, end) => {
+    const pos = eachLine(fd, next.offset, size, (buf, length) => {
+      matchLines(buf.toString("latin1", 0, length), re, marks, (start, end) => {
         let rec: unknown;
         try {
           rec = JSON.parse(buf.toString("utf8", start, end));
