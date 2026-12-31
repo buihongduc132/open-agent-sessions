@@ -223,10 +223,10 @@ Rollback: revert the merge commits, `git pull` in the installs, start the timer 
 ## Tasks
 RED and GREEN are different agents. Tests run in pueue group `oas:test`.
 - [x] T1 (`ef5fcd5`, agent ad55a402c96175299) RED reader (agent A): `test/uses/detect-loads.test.ts` (R13, refs in Read / Bash / codex exec, search tools and `rg|grep|fd|find|ls|eza` over a cmd or skill root, `detectToolUse` output unchanged), `perf-track.test.ts` (example of R3/R4, share, after, compaction, inline then file read, body size, no result, > 10 min, saved output, foreign ids), `perf-claude.test.ts`, `perf-codex.test.ts` (sub-agent prefix skipped by ordinal), `perf-hermes.test.ts`, `perf-lists.test.ts` (R14), `perf-ledger.test.ts` (R9, R11 with two files that share ids, in both read orders; the same hermes message id in two databases keeps both), `perf-report.test.ts` (R1-R8 with hand-made numbers; a new store with one use does not shorten another store), `perf-collect.test.ts` (payload, peer without perf, broken pass → null, network store not opened, `--since 7d` cuts a 45-day answer). Commit.
-- [ ] T2 GREEN reader (agent B): `perf-types.ts` (written before T1 by the lead, frozen), `perf-claude.ts`, `perf-codex.ts`, `perf-hermes.ts`, `perf-track.ts`, `perf-lists.ts`, `perf-ledger.ts`, `perf-read.ts` (registry + pass), `perf-report.ts`; small exports in `detect.ts`, `names.ts`, `detect-shell.ts`, `jsonl.ts`, `report.ts`, `readers-db.ts`, `src/usage/claude.ts`, `src/usage/extract-db.ts`. Whole suite + typecheck green. Commit.
+- [x] T2 GREEN reader (agent B): `perf-types.ts` (written before T1 by the lead, frozen), `perf-claude.ts`, `perf-codex.ts`, `perf-hermes.ts`, `perf-track.ts`, `perf-lists.ts`, `perf-ledger.ts`, `perf-read.ts` (registry + pass), `perf-report.ts`; small exports in `detect.ts`, `names.ts`, `detect-shell.ts`, `jsonl.ts`, `report.ts`, `readers-db.ts`, `src/usage/claude.ts`, `src/usage/extract-db.ts`. Whole suite + typecheck green. Commit.
 - [x] T3 (`b460ba5` in cli-agent-cmd, agent a5e9df77215ded174) RED page (agent C): the four test files of the file structure; browser checks of filters, levels, tints, New counts at the day edge, Cost sums. Commit.
-- [ ] T4 GREEN page (agent D). Commit.
-- [ ] T5 Check by an independent counter (agent E, no access to the code of T2): 40 transcripts (20 claude incl. 5 sub-agents, 12 codex, 8 hermes sessions): loads, wait, requests, list sizes. Every difference explained or fixed.
+- [x] T4 GREEN page (agent D). Commit.
+- [x] T5 Check by an independent counter (agent E, no access to the code of T2): 40 transcripts (20 claude incl. 5 sub-agents, 12 codex, 8 hermes sessions): loads, wait, requests, list sizes. Every difference explained or fixed.
 - [ ] T6 @V on work; PRs; merge; tests again on main.
 - [ ] T7 Deploy: `~/.oas` on main4, main2, pad1; first pass by hand on each; page rebuilt by the timer unit; screenshots 1320 + 390 px, light + dark, read; HTTP 200 from another machine; board entry; docs (`oas-use.md`, `illustrate-context.md`, kit README, CHANGELOG).
 
@@ -282,6 +282,13 @@ Live data of that version (page of 2026-12-31T00:19Z, 741 items):
 - Points for T2 / T5 from the first real run: inline loads carry 0.25 calls on average (R5 says 0); 4,592 searches belong to no load; `hermes on bhd-main4` is listed as unread without a failed source.
 - An older `oas` on a peer (#90) sends `load*` fields and no `perf`: they are ignored, the machine is named in `missing`.
 - Order: finish T2 / T4 → merge main in both branches → RT1 / RT2 → T5 → T6 → T7. The other agent's plan and signoff in `bhd-notes` get one line that points here.
+
+## Results (2026-12-31, lead session 2c4e20a4 after 3aa406f4 stopped on quota)
+- Points of A1: (1) a tool step never joins an inline load (RED `aa2ddd3`, `4062691`): 1,611 inline loads on real data, 0 with calls. A `ref` whose item has only an inline load opens a load with route file. (2) 4,524 loose searches: in a sample of 400, 95 % are `grep` / `rg` / `ls` inside longer shell commands, 3,160 have no later load in their session: work on the files, not a search for a load. (3) `unread` names the store count.
+- RT1 `5e1306f`, RT2 `d64d28e` + `449b8b6`: both checks are empty. Full `oas` suite: 19 failures, main has 22; none in uses or usage.
+- T5, same cut of 40 transcripts, step by step (time, wait, share, calls, size, context, after): claude 179 of 179 equal, codex 159 of 159 equal. List sizes differ by one line break per line. hermes: the counter found that a compaction rewrites rows with new times; fixed (RED `dd8a577`, `1052a5c`): 536 requests and 23 steps, equal to the counter without copies. A compaction of hermes sends its list again (R2).
+- A6: 30 / 89 / 176 items for 7 / 14 / 30 days, equal to the count from `addedAt`. A7: 748 of 748 items and 8,599 rows equal to main on the same events.
+- First pass on main4: 4 min 14 s and 5 min 25 s, 0.8 GB; next pass 2-5 s.
 
 ## Signoff
 - Plan rev 4 (`649ecf6`): @V `a9005a28c9556cf51`, 2026-12-30T13:15Z: "**APPROVE** plan rev 4 (`649ecf6`): **good to build**, no blocking finding." Rev 1-3 were rejected (8, 1 and 1 findings, all repaired).
