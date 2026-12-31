@@ -154,6 +154,48 @@ describe("R5 inline text", () => {
       ["inline", 0, null, 500],
     ]);
   });
+
+  const TIPS = "abw/references/tips.md";
+  const GATE = "_references/gate/a.md";
+  const catalog = [entry("skill", "abw"), entry("cmd", "gate")];
+  /** Typed text of an item, a tool call of it, and a file behind it, per kind. */
+  const typed = (kind: "cmd" | "skill", s: number) => ({ ...inline, kind, name: kind === "cmd" ? "gate" : "abw", ts: t(s) });
+  const called = (kind: "cmd" | "skill", s: number) =>
+    step({ kind, name: kind === "cmd" ? "gate" : "abw", ts: t(s), request: `I${s}` });
+  const file = (kind: "cmd" | "skill", s: number) =>
+    step({ target: "ref", kind, name: kind === "cmd" ? GATE : TIPS, ts: t(s), request: `R${s}`, route: "file", chars: 800 });
+  const shapes = (r: PerfReport) => sorted(r.loads.map((l) => [l.route, l.calls, l.requests, l.refs, l.waitMs, l.tokens]));
+  const UNTOUCHED = ["inline", 0, 0, 0, null, 500];
+
+  for (const kind of ["skill", "cmd"] as const) {
+    test(`R5: a ${kind} file read after typed text only does not join it; it opens a "file" load of the item`, async () => {
+      const r = await of([typed(kind, 0), file(kind, 5)], { catalog });
+      expect(shapes(r)).toEqual(sorted([UNTOUCHED, ["file", 1, 1, 1, 1000, 200]]));
+      expect(r.loads.map((l) => [l.kind, l.name])).toEqual([0, 1].map(() => [kind, kind === "cmd" ? "gate" : "abw"]));
+      expect([r.loose.refs, r.loose.tokens]).toEqual([0, 0]);
+    });
+
+    test(`R5: a ${kind} file read after typed text belongs to the latest load that needed a tool call`, async () => {
+      const r = await of([called(kind, 0), called(kind, 700), typed(kind, 710), file(kind, 720)], { catalog });
+      expect(shapes(r)).toEqual(sorted([
+        UNTOUCHED,
+        ["tool", 1, 1, 0, 1000, 100],
+        ["tool", 2, 2, 1, 2000, 300], // the load of t(700): 100 + 800 / 4
+      ]));
+    });
+  }
+
+  test("R5: a search before typed text does not join it; it goes to the next load of a tool call", async () => {
+    const search = step({ target: "search", name: "", request: "S", ts: t(0) });
+    const alone = await of([search, typed("cmd", 5)], { catalog });
+    expect(alone.loads.map((l) => [l.route, l.searches, l.calls, l.requests, l.waitMs, l.tokens])).toEqual([
+      ["inline", 0, 0, 0, null, 500],
+    ]);
+    expect(alone.loose.searches).toBe(1);
+    const next = await of([search, typed("cmd", 5), called("cmd", 10)], { catalog });
+    expect(sorted(next.loads.map((l) => [l.route, l.searches, l.calls]))).toEqual([["inline", 0, 0], ["tool", 1, 2]]);
+    expect(next.loose.searches).toBe(0);
+  });
 });
 
 describe("R3 searches", () => {
@@ -350,6 +392,29 @@ describe("what was not read", () => {
     expect([...r.unmeasured].sort()).toEqual(["antigravity", "zcode"]);
     expect(r.unread).toEqual(["pi on bhd-main4"]);
     expect(r.missing).toEqual([]);
+  });
+
+  const stores = ["claude:main", "claude:work", "claude:old", "codex:main"].map((name) => source({ source: name }));
+  const unreadOf = async (...unread: string[]) =>
+    (await build([pay(data({ unread }), { sources: stores })])).perf!.unread;
+
+  test("a harness with some stores unread: the line names how many of its stores", async () => {
+    expect(await unreadOf("claude:work")).toEqual(["claude on bhd-main4 (1 of 3 stores)"]);
+    expect(await unreadOf("claude:work", "claude:old")).toEqual(["claude on bhd-main4 (2 of 3 stores)"]);
+  });
+
+  test("a harness with all stores unread is named once, without a number", async () => {
+    expect(await unreadOf("claude:main", "claude:work", "claude:old", "codex:main")).toEqual([
+      "claude on bhd-main4", "codex on bhd-main4",
+    ]);
+  });
+
+  test("the number of stores is counted per machine", async () => {
+    const peer = pay(data({ unread: ["claude:main"] }), {
+      host: "bhd-main2", sources: [source({ host: "bhd-main2" })],
+    });
+    const r = (await build([pay(data({ unread: ["claude:work"] }), { sources: stores }), peer])).perf!;
+    expect(r.unread).toEqual(["claude on bhd-main2", "claude on bhd-main4 (1 of 3 stores)"]);
   });
 });
 
