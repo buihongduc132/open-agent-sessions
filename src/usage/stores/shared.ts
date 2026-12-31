@@ -1,10 +1,11 @@
+import { peerPathGuard } from "./roots";
 import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute } from "node:path";
 import type { AgentEntry, AgentKind, Config } from "../../config/types";
 import { isAgentKind } from "../../core/constants";
 import { networkTarget, type MountIo } from "../../shared/mounts";
-import { resolveProject } from "../../stats/project";
+import { projectOf } from "../../stats/project";
 import type { SourceTotal, UsagePayload } from "../types";
 import { networkStore, storePathOf } from "./net";
 
@@ -37,9 +38,11 @@ export function adoptSharedStores(
   read: (agents: Config["agents"]) => UsagePayload,
   io?: MountIo,
   configured: Config["agents"] = [],
+  roots?: string[],
 ): UsagePayload[] {
   const [owner, ...peers] = payloads;
   if (!peers.length) return payloads;
+  const trusted = peerPathGuard(roots, io);
   const known = new Map<string, string>();
   const outcomes = new Map(owner.sources.map((s) => [s.source, s.failed]));
   const pending: AgentEntry[] = [];
@@ -55,14 +58,18 @@ export function adoptSharedStores(
   let index = 0;
   for (const peer of peers) {
     for (const event of peer.events) {
-      if (typeof event.netCwd !== "string" || !isAbsolute(event.netCwd)) continue;
-      event.project = resolveProject(event.netCwd, { io });
+      const cwd = event.netCwd;
+      if (typeof cwd !== "string") continue;
       delete event.netCwd;
+      if (!isAbsolute(cwd) || !trusted(cwd)) continue;
+      const ownerProject = projectOf(cwd, { io });
+      event.project = ownerProject.project;
+      event.projectId = ownerProject.projectId;
     }
     for (const source of peer.sources) {
       if (typeof source.netPath !== "string" || typeof source.source !== "string") continue;
       const agent = source.source.split(":")[0];
-      if (!isAgentKind(agent)) continue;
+      if (!isAgentKind(agent) || !trusted(source.netPath)) continue;
       const real = localPath(agent, source.netPath, io);
       if (!real) continue;
       const key = `${agent}:${real}`;

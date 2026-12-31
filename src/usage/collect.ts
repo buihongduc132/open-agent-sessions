@@ -1,7 +1,9 @@
+import { sharedRoots } from "./stores/roots";
 /**
  * Local + fleet collection for `oas usage` (plan R6c, R10). Remote hosts run
  * `<oas> usage --local-only --format events --since X --until Y` over the shared ssh runner.
  */
+import { isPayload } from "./payload";
 import { existsSync } from "node:fs";
 import { adoptSharedStores, discoverClaudeStores, discoverAntigravityStores, discoverHermesStores } from "./stores";
 import { homedir } from "node:os";
@@ -29,6 +31,7 @@ export interface LocalUsageOpts {
 }
 
 export interface FleetUsageOpts extends LocalUsageOpts {
+  sharedRoots?: string[];
   runRemote?: (host: HostEntry, args: string[]) => Promise<RemoteStatsRun>;
 }
 
@@ -96,21 +99,17 @@ function readUsage(registry: AdapterRegistry, host: string, window: UsagePayload
   return { ...rows, links, ledgerFiles: files, quota };
 }
 
-function isPayload(v: unknown): v is UsagePayload {
-  const p = v as UsagePayload;
-  return !!p && typeof p === "object" && Array.isArray(p.events) && Array.isArray(p.sources) && Array.isArray(p.links);
-}
-
 /** Restamp every row with the configured host name (the remote may call itself something else). */
 function restamp(p: UsagePayload, name: string): UsagePayload {
-  return {
-    ...p,
-    host: name,
-    events: p.events.map((e) => ({ ...e, host: name })),
-    sources: p.sources.map((s) => ({ ...s, host: name })),
-    quota: p.quota ? { ...p.quota, host: name, windows: p.quota.windows.map((w) => ({ ...w, host: name })) } : null,
-    requestSessions: p.requestSessions ?? [],
-  };
+  // The freshly parsed payload is private to this pull. Avoid a second fleet-sized event array.
+  p.host = name;
+  for (const e of p.events) e.host = name;
+  for (const s of p.sources) s.host = name;
+  if (p.quota) {
+    p.quota.host = name;
+    for (const w of p.quota.windows) w.host = name;
+  }
+  return p;
 }
 
 /** Local payload first, then every enabled remote in config order; a failing host -> `offline`, run continues. */
@@ -135,7 +134,7 @@ export async function collectFleetUsage(
         const res = await run(h, args);
         if (res.exitCode !== 0) return { error: (res.stderr.trim().split("\n")[0] || `exit ${res.exitCode}`).slice(0, 200) };
         const parsed = JSON.parse(res.stdout);
-        return isPayload(parsed) ? restamp(parsed, h.name) : { error: "remote oas returned a non-usage payload" };
+        return isPayload(parsed, window) ? restamp(parsed, h.name) : { error: "remote oas returned a non-usage payload" };
       } catch (e) {
         return { error: e instanceof SyntaxError ? "remote oas returned non-JSON output" : (e as Error).message };
       }
@@ -149,7 +148,8 @@ export async function collectFleetUsage(
     } else payloads.push(r);
   });
   withMountIo(opts.io, () => {
-    adoptSharedStores(payloads, (agents) => readUsage(usageRegistry({ agents }, process.cwd()), host, window), opts.io, config.agents);
+    const roots = opts.sharedRoots ?? (opts.runRemote ? undefined : sharedRoots());
+    adoptSharedStores(payloads, (agents) => readUsage(usageRegistry({ agents }, process.cwd()), host, window), opts.io, config.agents, roots);
     if (opts.memoryPath) saveProjectMemory(opts.memoryPath);
   });
   return { payloads, offline };

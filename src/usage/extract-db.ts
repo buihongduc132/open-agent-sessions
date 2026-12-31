@@ -1,10 +1,12 @@
+import { rolloutTurns } from "./codex-turns";
+import { markCopies, tokenFallback } from "./evidence";
 /**
  * SQLite-backed usage extractors: codex threads + rollouts, opencode, hermes, zcode (plan R2, A1.2).
  */
 import { isNetworkPath } from "../shared/mounts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { asRecord, asString, readJsonl, tableColumns, toIso } from "../stats/extract/common";
+import { asRecord, asString, tableColumns, toIso } from "../stats/extract/common";
 import { projectOf } from "../stats/project";
 import { Acc, add, base, measured, n, nonNeg, touchedSince, withDb, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
@@ -19,31 +21,6 @@ interface CodexThread {
   created_at: number | null;
   updated_at: number | null;
   rollout_path: string | null;
-}
-
-const USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"] as const;
-
-/** Per-turn deltas of the cumulative `total_token_usage` in a rollout; null when it has no token_count record. */
-function rolloutTurns(path: string): { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] | null {
-  const turns: { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] = [];
-  let prev: Record<string, number> = {};
-  for (const rec of readJsonl(path)) {
-    const payload = asRecord(rec.payload);
-    if (payload?.type !== "token_count") continue;
-    const total = asRecord(asRecord(payload.info)?.total_token_usage);
-    if (!total) continue;
-    const cur: Record<string, number> = {};
-    const d = {} as Record<(typeof USAGE_FIELDS)[number], number>;
-    let any = false;
-    for (const f of USAGE_FIELDS) {
-      cur[f] = n(total[f]);
-      d[f] = nonNeg(cur[f] - (prev[f] ?? 0));
-      if (d[f]) any = true;
-    }
-    prev = cur;
-    if (any) turns.push({ ts: toIso(rec.timestamp) ?? null, d });
-  }
-  return turns.length || Object.keys(prev).length ? turns : null;
 }
 
 export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResult {
@@ -69,7 +46,7 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
     if (t.rollout_path && !isNetworkPath(t.rollout_path) && existsSync(t.rollout_path)) {
       if (!touchedSince(t.rollout_path, ctx.window.since)) {
         // Old rollout: every turn predates the window. Counted as one out-of-window request record, not read.
-        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, ...identity, totalOnly: t.tokens_used ?? 0 };
+        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, ...identity, totalOnly: t.tokens_used };
         acc.requestSessions.add(`${ctx.agent}|${t.id}`);
         add(acc.source.raw, ev);
         add(acc.source.outOfWindow, ev);
@@ -82,22 +59,24 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
       }
     }
     if (turns) {
-      turns.forEach((turn, i) => {
-        acc.push({
-          ...base(ctx, t.id),
-          requestId: `${t.id}#${i + 1}`,
-          granularity: "request",
-          ts: turn.ts,
-          model,
-          ...identity,
-          input: nonNeg(turn.d.input_tokens - turn.d.cached_input_tokens),
-          cacheRead: turn.d.cached_input_tokens,
-          cacheWrite: turn.d.cache_write_input_tokens,
-          cacheWrite1h: 0,
-          output: nonNeg(turn.d.output_tokens - turn.d.reasoning_output_tokens),
-          reasoning: turn.d.reasoning_output_tokens,
-        });
-      });
+      const requests = turns.turns.map((turn, i): UsageEvent => ({
+        ...base(ctx, t.id),
+        requestId: turn.requestId ?? `${t.id}#${i + 1}`,
+        synthetic: !turn.requestId,
+        granularity: "request",
+        ts: turn.ts,
+        model,
+        ...identity,
+        input: nonNeg(turn.d.input_tokens - turn.d.cached_input_tokens),
+        cacheRead: turn.d.cached_input_tokens,
+        cacheWrite: turn.d.cache_write_input_tokens,
+        cacheWrite1h: 0,
+        output: nonNeg(turn.d.output_tokens - turn.d.reasoning_output_tokens),
+        reasoning: turn.d.reasoning_output_tokens,
+        ...turn.fallback,
+      }));
+      markCopies(requests, turns.context);
+      for (const request of requests) acc.push(request);
       acc.requestSessions.add(`${ctx.agent}|${t.id}`);
       continue;
     }
@@ -105,10 +84,11 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
       ...base(ctx, t.id),
       requestId: null,
       granularity: "session",
+      startedAt: toIso(t.created_at) ?? null,
       ts: updatedIso,
       model,
       ...identity,
-      totalOnly: t.tokens_used ?? 0,
+      totalOnly: t.tokens_used,
     });
   }
   return acc.result();
@@ -142,8 +122,10 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
       } catch {
         continue;
       }
-      const tokens = asRecord(d.tokens);
-      if (!tokens) continue;
+      const counts = asRecord(d.tokens);
+      if (!counts && (d.error || d.modelID === "<synthetic>" || d.finish === "error" || d.finish === "aborted" ||
+        (!asString(d.finish) && !asRecord(d.time)?.completed))) continue;
+      const tokens = counts ?? {};
       const cache = asRecord(tokens.cache);
       acc.push({
         ...base(ctx, r.session_id),
@@ -160,6 +142,7 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
         cacheWrite: n(cache?.write),
         cacheWrite1h: 0,
         measuredUsd: measured(d.cost),
+        ...tokenFallback(tokens.total, tokens.input, tokens.output, tokens.reasoning, cache?.read, cache?.write),
       });
     }
   } catch (error) {
@@ -204,6 +187,7 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
         ...base(ctx, r.id),
         requestId: null,
         granularity: "session",
+        startedAt: toIso(r.started_at) ?? null,
         ts: toIso(r.ended_at) ?? toIso(r.started_at) ?? null,
         provider: r.billing_provider || null,
         model: r.model || null,
@@ -215,6 +199,7 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
         cacheWrite: n(r.cache_write_tokens),
         cacheWrite1h: 0,
         measuredUsd: measured(r.actual_cost_usd),
+        ...tokenFallback(null, r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens),
       });
     }
   } catch (error) {
@@ -282,6 +267,7 @@ export function extractZcodeUsageFromDb(db: Database, ctx: ExtractCtx, label = "
         cacheRead: cr,
         cacheWrite: cw,
         cacheWrite1h: 0,
+        ...tokenFallback(null, r.input_tokens, r.output_tokens, r.cache_read_input_tokens, r.cache_creation_input_tokens, r.reasoning_tokens),
       });
     }
   } catch (error) {

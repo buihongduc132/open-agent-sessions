@@ -38,7 +38,7 @@ import {
 } from "./fs-utils";
 import type { OtherAgentEntry } from "../config/types";
 import { adapterRowCache, multiFileFingerprint, statsWithCache } from "../stats/extract/common";
-import { extractGrokStats } from "../stats/extract/grok";
+import { extractGrokStats, grokSummary } from "../stats/extract/grok";
 import type {
   Adapter,
   ForkResult,
@@ -194,7 +194,16 @@ function buildGrokAdapter(
           dirs,
           (dir) => extractGrokStats(dir, entry),
           cache,
-          (dir) => multiFileFingerprint(dir, [join(dir, "summary.json"), join(dir, "chat_history.jsonl")]),
+          (dir) => {
+            const fp = multiFileFingerprint(dir, [join(dir, "summary.json"), join(dir, "chat_history.jsonl")]);
+            if (!fp) return null;
+            try {
+              const { project, projectId } = grokSummary(dir).identity;
+              return JSON.stringify([fp, project, projectId]);
+            } catch {
+              return null; // Let statsWithCache report unreadable summaries during extraction.
+            }
+          },
         );
       } catch (error) {
         throwLabeled(label, error);
