@@ -109,8 +109,9 @@ function cmdOwner(file: string, loads: Load[], text: (e: CatalogEntry) => string
 /** The steps of one thread, by time -> its loads; steps that belong to no item go to `loose`. */
 function threadLoads(input: PerfInput, steps: Step[], loose: (s: Step) => void): Load[] {
   const loads: Load[] = [];
-  /** Item -> its latest load; `open` holds only loads of tool calls (an inline load is never continued, R5). */
+  /** Item -> its latest load of any route (what a skill file belongs to). */
   const latest = new Map<string, Load>();
+  /** Item -> its latest load that needed a tool call: only such a load takes further steps (R5). */
   const open = new Map<string, Load>();
   let searches: Step[] = [];
   const resolve = (s: Step, kind: LoadStep["kind"], name: string) =>
@@ -123,6 +124,21 @@ function threadLoads(input: PerfInput, steps: Step[], loose: (s: Step) => void):
     load.last = Math.max(load.last, Date.parse(s.ts));
   };
 
+  const keyOf = (entry: CatalogEntry) => join(entry.kind, entry.name);
+  /** A new load; one of a tool call also takes the searches before it. */
+  const start = (entry: CatalogEntry, s: Step) => {
+    const load: Load = { entry, steps: [s], last: Date.parse(s.ts) };
+    loads.push(load);
+    latest.set(keyOf(entry), load);
+    if (s.route === "inline") return;
+    open.set(keyOf(entry), load);
+    for (const search of searches) {
+      if (load.last - Date.parse(search.ts) <= SEARCH_BEFORE_MS) load.steps.push(search);
+      else loose(search);
+    }
+    searches = [];
+  };
+
   for (const s of [...steps].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : rank(a) - rank(b)))) {
     if (s.target === "search") {
       searches.push(s);
@@ -132,10 +148,16 @@ function threadLoads(input: PerfInput, steps: Step[], loose: (s: Step) => void):
       let owner: Load | undefined;
       if (s.kind === "skill") {
         const skill = resolve(s, "skill", s.name.slice(0, s.name.indexOf("/")));
-        owner = skill && latest.get(join(skill.kind, skill.name));
+        owner = skill && latest.get(keyOf(skill));
       } else owner = cmdOwner(s.name, loads, input.text);
-      if (owner) add(owner, s);
-      else loose(s);
+      if (!owner) {
+        loose(s);
+        continue;
+      }
+      // never the inline load: its item's latest load of a tool call, else the file read opens one
+      const called = open.get(keyOf(owner.entry));
+      if (called) add(called, s);
+      else start(owner.entry, s);
       continue;
     }
     const entry = resolve(s, s.kind, s.name);
@@ -143,24 +165,9 @@ function threadLoads(input: PerfInput, steps: Step[], loose: (s: Step) => void):
       loose(s);
       continue;
     }
-    const key = join(entry.kind, entry.name);
-    const ms = Date.parse(s.ts);
-    const inline = s.route === "inline";
-    const before = open.get(key);
-    if (!inline && before && ms - before.last <= SAME_LOAD_MS) {
-      add(before, s);
-      continue;
-    }
-    const load: Load = { entry, steps: [s], last: ms };
-    loads.push(load);
-    latest.set(key, load);
-    if (inline) continue;
-    open.set(key, load);
-    for (const search of searches) {
-      if (ms - Date.parse(search.ts) <= SEARCH_BEFORE_MS) load.steps.push(search);
-      else loose(search);
-    }
-    searches = [];
+    const before = open.get(keyOf(entry));
+    if (s.route !== "inline" && before && Date.parse(s.ts) - before.last <= SAME_LOAD_MS) add(before, s);
+    else start(entry, s);
   }
   searches.forEach(loose);
   return loads;
@@ -258,6 +265,16 @@ function lists(input: PerfInput): PerfReport["lists"] {
 
 // ----------------------------------------------------------------
 
+/** "<agent> on <host>", with the number of stores when other stores of that harness were read. */
+function unreadStores(p: UsesPayload): string[] {
+  const counts = new Map<string, number>();
+  for (const source of p.perf?.unread ?? []) counts.set(split(source)[0], (counts.get(split(source)[0]) ?? 0) + 1);
+  return [...counts].map(([agent, n]) => {
+    const all = p.sources.filter((s) => split(s.source)[0] === agent).length;
+    return `${agent} on ${p.host}${all > n ? ` (${n} of ${all} stores)` : ""}`;
+  });
+}
+
 function median(values: number[]): number {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -319,7 +336,7 @@ export function buildPerf(input: PerfInput): { perf: PerfReport | null; active: 
 
   const measured = MEASURED();
   const used = payloads.flatMap((p) => p.events).filter((e) => inWindow(e.ts, window));
-  const unread = payloads.flatMap((p) => (p.perf?.unread ?? []).map((source) => `${split(source)[0]} on ${p.host}`));
+  const unread = payloads.flatMap((p) => unreadStores(p));
   return {
     active,
     perf: {
@@ -329,7 +346,7 @@ export function buildPerf(input: PerfInput): { perf: PerfReport | null; active: 
       lists: lists(input),
       loose,
       unmeasured: [...new Set(used.map((e) => e.agent))].filter((a) => !measured.has(a)).sort(),
-      unread: [...new Set(unread)].sort(),
+      unread: unread.sort(),
       leftOut,
       missing: payloads.filter((p) => !p.perf).map((p) => p.host),
     },
