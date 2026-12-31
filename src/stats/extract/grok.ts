@@ -10,8 +10,14 @@ import { classifyTool } from "../tools";
 import type { AdapterSessionStats } from "../types";
 import { addTo, asNumber, asRecord, asString, bump, emptyTokens, minMaxIso, readJsonl, toIso } from "./common";
 
-export function extractGrokStats(dir: string, entry: OtherAgentEntry): AdapterSessionStats {
+export function grokSummary(dir: string) {
   const summary = asRecord(JSON.parse(readFileSync(join(dir, "summary.json"), "utf8"))) ?? {};
+  const identity = projectOf(asString(asRecord(summary.info)?.cwd));
+  return { summary, identity };
+}
+
+export function extractGrokStats(dir: string, entry: OtherAgentEntry): AdapterSessionStats {
+  const { summary, identity } = grokSummary(dir);
   const info = asRecord(summary.info);
   const times: string[] = [];
   for (const key of ["created_at", "updated_at"]) {
@@ -37,11 +43,12 @@ export function extractGrokStats(dir: string, entry: OtherAgentEntry): AdapterSe
       if (usage) {
         const input = asNumber(usage.input_tokens) ?? asNumber(usage.prompt_tokens);
         const output = asNumber(usage.output_tokens) ?? asNumber(usage.completion_tokens);
-        if (input !== undefined || output !== undefined) {
+        const total = asNumber(usage.total_tokens);
+        if (input !== undefined || output !== undefined || total !== undefined) {
           sawUsage = true;
           tokens.in = addTo(tokens.in, input);
           tokens.out = addTo(tokens.out, output);
-          tokens.total = addTo(tokens.total, (input ?? 0) + (output ?? 0));
+          tokens.total = addTo(tokens.total, Math.max(total ?? 0, (input ?? 0) + (output ?? 0)));
         }
       }
       if (Array.isArray(rec.tool_calls)) {
@@ -57,7 +64,7 @@ export function extractGrokStats(dir: string, entry: OtherAgentEntry): AdapterSe
     if (messages === null) messages = counted;
   }
 
-  const { project, projectId } = projectOf(asString(info?.cwd));
+  const { project, projectId } = identity;
   const { started, ended } = minMaxIso(times);
   return {
     id: asString(info?.id) ?? basename(dir),

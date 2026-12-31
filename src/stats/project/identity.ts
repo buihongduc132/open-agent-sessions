@@ -10,7 +10,7 @@ function originKey(raw: string): string | undefined {
     const url = new URL(raw.includes("://") ? raw : raw.replace(/^(?:[^@/]+@)?([^/:]+):/, "ssh://$1/"));
     if (!url.hostname || !["ssh:", "https:", "http:", "git:"].includes(url.protocol)) return;
     const path = url.pathname.replace(/\/+$/, "").replace(/\.git$/, "");
-    if (path) return url.hostname.toLowerCase() + (url.port && url.port !== "22" ? ":" + url.port : "") + path;
+    if (path) return url.hostname.toLowerCase() + (url.port && !(url.protocol === "ssh:" && url.port === "22") ? ":" + url.port : "") + path;
   } catch {
     // A local path or an unsupported transport has no fleet-wide identity.
   }

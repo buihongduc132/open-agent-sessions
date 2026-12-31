@@ -12,11 +12,12 @@ export function rolloutTurns(path: string) {
   const context = createHash("sha256");
   let hasContent = false;
   let prev: Record<string, number> = {};
+  let previousTotalOnly = false;
   for (const rec of readJsonl(path)) {
     const payload = asRecord(rec.payload);
     if (payload?.type !== "token_count") {
-      if (payload?.content || payload?.arguments || payload?.output) {
-        context.update(JSON.stringify([payload.role, payload.content, payload.arguments, payload.output]));
+      if (payload?.content || payload?.arguments || payload?.output || payload?.input || payload?.name) {
+        context.update(JSON.stringify([payload.type, payload.name, payload.role, payload.content, payload.arguments, payload.input, payload.output]));
         hasContent = true;
       }
       continue;
@@ -24,14 +25,10 @@ export function rolloutTurns(path: string) {
     const total = asRecord(asRecord(payload.info)?.total_token_usage);
     if (!total) continue;
     const requestId = asString(payload.response_id) ?? asString(asRecord(payload.info)?.response_id);
-    const fallback = tokenFallback(total.total_tokens, ...USAGE_FIELDS.map(k => total[k]));
-    if (fallback) {
-      const amount = fallback.totalOnly;
-      if (amount != null) {
-        fallback.totalOnly = nonNeg(amount - (prev.total_tokens ?? 0));
-        prev.total_tokens = amount;
-      }
-      turns.push({ ts: toIso(rec.timestamp) ?? null, d: {}, fallback, requestId });
+    const ts = toIso(rec.timestamp) ?? null;
+    const hasKinds = USAGE_FIELDS.some(k => Number.isFinite(total[k]));
+    if (!hasKinds && !Number.isFinite(total.total_tokens)) {
+      turns.push({ ts, d: {}, fallback: tokenFallback(null), requestId });
       continue;
     }
     const cur: Record<string, number> = {};
@@ -42,8 +39,16 @@ export function rolloutTurns(path: string) {
       d[f] = nonNeg(cur[f] - (prev[f] ?? 0));
       if (d[f]) any = true;
     }
-    cur.total_tokens = n(total.total_tokens);
-    if (any || !Object.keys(prev).length) turns.push({ ts: toIso(rec.timestamp) ?? null, d, requestId });
+    // Cached input and reasoning are subsets. A total-only checkpoint has no
+    // comparable per-kind baseline for the following delta.
+    const kinds = Math.max(cur.input_tokens, cur.cached_input_tokens) +
+      Math.max(cur.output_tokens, cur.reasoning_output_tokens) + cur.cache_write_input_tokens;
+    const totalOnly = n(total.total_tokens) > kinds || !hasKinds;
+    cur.total_tokens = Math.max(n(total.total_tokens), kinds);
+    const delta = nonNeg(cur.total_tokens - (prev.total_tokens ?? 0));
+    const fallback = totalOnly || previousTotalOnly ? tokenFallback(delta) : undefined;
+    if ((fallback ? delta : any) || !Object.keys(prev).length) turns.push({ ts, d, requestId, fallback });
+    previousTotalOnly = totalOnly;
     prev = cur;
   }
   return turns.length ? { turns, context: hasContent ? context.digest("hex") : undefined } : null;

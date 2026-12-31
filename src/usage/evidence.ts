@@ -11,9 +11,14 @@ export function contentEvidence(content: unknown): string | undefined {
 
 // Apply last, after an adapter's arithmetic. A missing breakdown may still have an explicit total.
 export function tokenFallback(total: unknown, ...counts: unknown[]): Partial<UsageEvent> | undefined {
-  if (counts.some(Number.isFinite)) return;
-  return { input: null, output: null, cacheRead: null, cacheWrite: null, cacheWrite1h: null, reasoning: null,
-    totalOnly: typeof total === "number" && Number.isFinite(total) ? total : null };
+  // Counts must be disjoint. A larger total cannot be priced from the known kinds alone.
+  const amount = typeof total === "number" && Number.isFinite(total) ? total : null;
+  let sum: number | null = null;
+  for (const value of counts) {
+    if (typeof value === "number" && Number.isFinite(value)) sum = (sum ?? 0) + value;
+  }
+  if (sum !== null && (amount === null || amount <= sum)) return;
+  return { input: null, output: null, cacheRead: null, cacheWrite: null, cacheWrite1h: null, reasoning: null, totalOnly: amount };
 }
 
 // A synthetic id is only unique within a session. Bind it to the complete ordered sequence

@@ -30,6 +30,7 @@ export function projectLabels(events: UsageEvent[]) {
     const name = ev.project?.trim();
     if (!name) return null;
     const id = ev.projectId ?? ids.get(name);
+    if (id === null) return null;
     return (id && labels.get(id)) || (name === UNATTRIBUTED ? reserved : name);
   };
 }

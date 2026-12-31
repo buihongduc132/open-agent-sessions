@@ -12,6 +12,7 @@ export function unknownTokens(e: UsageEvent): boolean {
 }
 
 function dedupKey(e: UsageEvent): string {
+  if (e.synthetic) return JSON.stringify([e.agent, e.host, e.alias, e.sessionId, e.requestId]);
   return e.granularity === "request" && e.requestId !== null ? `${e.agent}|r|${e.requestId}` : `${e.agent}|s|${e.sessionId}`;
 }
 
@@ -29,7 +30,7 @@ function better(a: UsageEvent, b: UsageEvent): boolean {
 }
 
 /**
- * Request-level: one copy per `${agent}|${requestId}`. Session-level: one copy per `${agent}|${sessionId}`,
+ * Request-level: one copy per provider ID or store-local synthetic request. Session-level: one copy per `${agent}|${sessionId}`,
  * and none at all when `requestSessions` (pre-window, all hosts) holds that session.
  * Kept order = first-seen order of the winning copies.
  */
@@ -48,47 +49,48 @@ export function dedupeEvents(events: UsageEvent[], requestSessions: Set<string>)
       best.set(key, ev);
     } else removed.push(ev);
   }
-  // Map updates preserve insertion order. Allocate store counters only for repeated
-  // fingerprints. Keep the largest multiplicity observed in any one store.
-  const kept: UsageEvent[] = [];
-  const first = new Map<string, UsageEvent>();
-  const repeats = new Map<string, { max: number; counts: Map<string, number> }>();
+  // Choose one whole store per fingerprint before assigning duplicates to sources.
   const store = (e: UsageEvent) => JSON.stringify([e.host, e.alias]);
+  const groups = new Map<string, { winner: string; max: number; counts: Map<string, number> }>();
   for (const ev of best.values()) {
-    if (ev.synthetic && ev.copyId) {
-      const key = ev.agent + "|" + ev.copyId;
-      const prior = first.get(key);
-      if (!prior) first.set(key, ev);
-      else {
-        let group = repeats.get(key);
-        if (!group) {
-          group = { max: 1, counts: new Map([[store(prior), 1]]) };
-          repeats.set(key, group);
-        }
-        const source = store(ev);
-        const count = (group.counts.get(source) ?? 0) + 1;
-        group.counts.set(source, count);
-        if (count <= group.max) {
-          removed.push(ev);
-          continue;
-        }
-        group.max = count;
-      }
+    if (!ev.synthetic || !ev.copyId) continue;
+    const key = ev.agent + "|" + ev.copyId;
+    const source = store(ev);
+    let group = groups.get(key);
+    if (!group) {
+      group = { winner: source, max: 0, counts: new Map() };
+      groups.set(key, group);
     }
-    kept.push(ev);
+    const count = (group.counts.get(source) ?? 0) + 1;
+    group.counts.set(source, count);
+    if (count > group.max || (count === group.max && source < group.winner)) {
+      group.max = count;
+      group.winner = source;
+    }
+  }
+  const kept: UsageEvent[] = [];
+  for (const ev of best.values()) {
+    const group = ev.synthetic && ev.copyId ? groups.get(ev.agent + "|" + ev.copyId) : undefined;
+    if (group && group.winner !== store(ev)) removed.push(ev);
+    else kept.push(ev);
   }
   return { kept, removed };
 }
 
-// Weak matches are warnings only. Keep the amounts and the original source accounting.
+// A weak candidate in any store makes a cross-store match ambiguous.
 export function ambiguousCopies(events: UsageEvent[]): boolean {
-  const seen = new Map<string, UsageEvent>();
+  const seen = new Map<string, { first: UsageEvent; multiple: boolean; weak: boolean }>();
   for (const e of events) {
-    if (e.granularity === "request" && (e.copyId || !(e.synthetic || e.requestId?.startsWith(e.sessionId + "#")))) continue;
+    if (e.granularity === "request" && !(e.synthetic || e.requestId?.startsWith(e.sessionId + "#"))) continue;
     const key = JSON.stringify([e.agent, e.granularity, e.ts, e.model, eventTokens(e)]);
-    const other = seen.get(key);
-    if (other && (other.host !== e.host || other.alias !== e.alias)) return true;
-    seen.set(key, e);
+    const group = seen.get(key);
+    if (!group) {
+      seen.set(key, { first: e, multiple: false, weak: !e.copyId });
+      continue;
+    }
+    group.multiple ||= group.first.host !== e.host || group.first.alias !== e.alias;
+    group.weak ||= !e.copyId;
+    if (group.multiple && group.weak) return true;
   }
   return false;
 }

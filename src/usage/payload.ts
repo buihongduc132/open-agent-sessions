@@ -8,7 +8,8 @@ const text = (v: unknown): v is string => typeof v === "string" && !!v.trim() &&
 const nullable = (v: unknown) => v === null || text(v);
 const count = (v: number) => Number.isSafeInteger(v) && v >= 0;
 const cost = (v: number) => Number.isFinite(v) && v >= 0 && v <= Number.MAX_SAFE_INTEGER;
-const time = (v: unknown) => text(v) && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v));
+const time = (v: unknown) => text(v) && /^\d{4}-\d\d-\d\dT/.test(v) && Number.isFinite(Date.parse(v)) &&
+  new Date(v.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) === v.slice(0, 10);
 const path = (v: unknown) => text(v) && v.startsWith("/") && v !== "/" && !v.split("/").includes("..");
 
 function quotaValid(q: QuotaSnapshot | null, host: string): boolean {

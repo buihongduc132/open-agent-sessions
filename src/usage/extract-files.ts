@@ -233,7 +233,8 @@ export function extractGeminiUsage(root: string, ctx: ExtractCtx): ExtractResult
             cacheRead: cached,
             cacheWrite: 0,
             cacheWrite1h: 0,
-            ...tokenFallback(t.total, t.input, t.output, t.tool, t.thoughts, t.cached),
+            ...tokenFallback(t.total, t.output, t.thoughts,
+              [t.input, t.tool, t.cached].some(Number.isFinite) ? Math.max(cached, n(t.input) + n(t.tool)) : undefined),
           });
         });
         markCopies(turns);
@@ -248,12 +249,11 @@ export function extractGeminiUsage(root: string, ctx: ExtractCtx): ExtractResult
 
 // ---------------------------------------------------------------- fallback
 
-/** Session-level events from `oas stats` rows (agents without getUsage). totalOnly only when no token kinds. */
+/** Session-level events from `oas stats` rows (agents without getUsage). */
 export function statsRowsToUsage(rows: AdapterSessionStats[], ctx: ExtractCtx): ExtractResult {
   const acc = new Acc(ctx);
   for (const row of rows) {
     const t = row.tokens;
-    const kinds = !!t && [t.in, t.out, t.cacheRead, t.cacheWrite].some((v) => v !== null && v !== undefined);
     acc.push({
       ...base(ctx, row.id),
       requestId: null,
@@ -263,13 +263,13 @@ export function statsRowsToUsage(rows: AdapterSessionStats[], ctx: ExtractCtx): 
       model: row.model,
       project: row.project,
       ...(row.projectId && { projectId: row.projectId }),
-      input: kinds ? (t!.in ?? 0) : null,
-      output: kinds ? (t!.out ?? 0) : null,
-      cacheRead: kinds ? (t!.cacheRead ?? 0) : null,
-      cacheWrite: kinds ? (t!.cacheWrite ?? 0) : null,
-      cacheWrite1h: kinds ? 0 : null,
-      reasoning: kinds ? 0 : null,
-      totalOnly: kinds ? null : (t?.total ?? null),
+      input: t?.in ?? 0,
+      output: t?.out ?? 0,
+      cacheRead: t?.cacheRead ?? 0,
+      cacheWrite: t?.cacheWrite ?? 0,
+      cacheWrite1h: 0,
+      reasoning: 0,
+      ...tokenFallback(t?.total, t?.in, t?.out, t?.cacheRead, t?.cacheWrite),
     });
   }
   return acc.result();

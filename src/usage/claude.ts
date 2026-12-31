@@ -230,7 +230,7 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
           cacheRead: cr,
           cacheWrite: cw,
           cacheWrite1h: cw1h,
-          ...(!known && tokenFallback(total)),
+          ...(known ? tokenFallback(total, input, Math.max(out, thinking), cr, cw) : tokenFallback(total)),
           ...(rid.startsWith("#anon") && { synthetic: true, copyId: evidence ?? undefined }),
         };
         const list = byId.get(id);

@@ -20,7 +20,8 @@ export function rememberProject(dir: string, name: string, id?: string): void {
 }
 
 export function recallId(dir: string, name: string | null): string | undefined {
-  const key = names.has(dir) ? dir : worktreeRoot(dir);
+  if (names.get(dir) === name && ids.has(dir)) return ids.get(dir);
+  const key = worktreeRoot(dir);
   return key && names.get(key) === name ? ids.get(key) : undefined;
 }
 
