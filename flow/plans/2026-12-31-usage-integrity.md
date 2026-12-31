@@ -1,6 +1,6 @@
 # OAS-6 part 2 · spb-plan / superpower-writing-plans
 Pinned /data/c4t/dev/worktrees/oas-usage-integrity · fix/usage-integrity · origin/main ce26a36.
-Authority [U1,U4,U5] dashboard flow/intentions/2026-12-30_project-usage-dashboard.md, audit 2026-12-30_oas-audit-astra and Slack OAS-6 2026-12-31 08:29 Bangkok (G1–7).
+Authority [U1,U4,U5] [dashboard intentions](https://github.com/buihongduc132/agent-project-usage-dashboard/blob/0644935/flow/intentions/2026-12-30_project-usage-dashboard.md), [independent audit](https://github.com/buihongduc132/agent-project-usage-dashboard/blob/0644935/flow/findings/2026-12-30_oas-audit-astra.md) and Slack OAS-6 2026-12-31 08:29 Bangkok (G1–7).
 Done when seven reproductions pass, parser accepts both reports, merged tests and three identical installs, page matches captured refresh. Compare fixed cutoffs with raw and removed amounts. No public endpoint.
 
 ## Capability ledger and reuse table
