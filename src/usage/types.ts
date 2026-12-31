@@ -15,6 +15,11 @@ export type UsageFormat = (typeof USAGE_FORMATS)[number];
 export type Granularity = "request" | "session";
 
 export interface UsageEvent {
+  netCwd?: string;
+  projectId?: string;
+  startedAt?: string | null;
+  synthetic?: boolean;
+  copyId?: string;
   host: string;
   agent: string;
   alias: string;
@@ -56,6 +61,7 @@ export interface Amount {
  * raw = superseded + outOfWindow + undated + shipped   (shipped = events in the payload from this source)
  */
 export interface SourceTotal {
+  netPath?: string;
   host: string;
   /** `<agent>:<alias>` */
   source: string;
@@ -170,7 +176,15 @@ export interface UsageReport {
   generatedAt: string;
   groupBy: UsageAxis[];
   groups: UsageGroup[];
-  totals: UsageGroup; // key = {}
+  totals: UsageGroup & { unknownTokenEvents: number };
+  timing: {
+    attribution: "session end or last update, otherwise start";
+    approximate: boolean;
+    requestTokens: number;
+    approximateTokens: number;
+    crossingSessions: number;
+  };
+  ambiguousCopies: boolean;
   /** Tokens whose axis value was null (grouped as "unattributed"). */
   unattributed: Record<"project" | "ticket" | "topic", number>;
   missingRates: MissingRate[];

@@ -2,6 +2,7 @@
  * Ticket / topic attribution (plan R6): local app ledgers (session -> Slack thread) + board snapshot file
  * (thread -> ticket number, topic tags). No live API.
  */
+import { isNetworkPath, NOT_READ } from "../shared/mounts";
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -52,6 +53,7 @@ export function readLedgerLinks(stateDir: string): { links: [string, string][]; 
 /** Board snapshot or null (missing / bad file -> one stderr line). */
 export function readBoardSnapshot(path: string): BoardSnapshot | null {
   try {
+    if (isNetworkPath(path)) throw new Error(NOT_READ);
     if (!existsSync(path)) {
       process.stderr.write(`oas usage: board snapshot not found: ${path} (ticket = Slack thread key, topic unattributed)\n`);
       return null;

@@ -20,7 +20,7 @@ export type UseHow = "typed" | "called" | "read" | "edit" | "scan";
 export const USE_HOWS: readonly UseHow[] = ["typed", "called", "read"];
 export const SCAN_LIMIT = 10;
 /** Bump on every change of a detection rule: the ledger then reads every file again and replaces its events. */
-export const USES_RULES_VERSION = "uses-3";
+export const USES_RULES_VERSION = "uses-4";
 
 export interface UseRef {
   kind: RefKind;

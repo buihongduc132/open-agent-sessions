@@ -112,7 +112,7 @@ export function multiFileFingerprint(dir: string, files: string[]): string | nul
       // missing optional file
     }
   }
-  return any ? computeFingerprint(dir, size, mtime, ROWCACHE_PARSER_VERSION) : null;
+  return any ? computeFingerprint(dir, size, mtime, ROWCACHE_PARSER_VERSION + "-project-id") : null;
 }
 
 /**

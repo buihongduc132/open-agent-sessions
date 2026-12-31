@@ -1,3 +1,4 @@
+import { contentEvidence, markCopies, tokenFallback } from "./evidence";
 /**
  * File-backed usage extractors: pi, antigravity (agy), gemini CLI, and the stats-row fallback (plan R2, A2).
  */
@@ -5,7 +6,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { asRecord, asString, readJsonl, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import type { AdapterSessionStats } from "../stats/types";
 import { Acc, base, measured, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
@@ -30,8 +31,10 @@ export function extractPiUsage(files: string[], ctx: ExtractCtx): ExtractResult 
         if (rec.type !== "message") continue;
         const message = asRecord(rec.message);
         if (!message || message.role !== "assistant") continue;
-        const usage = asRecord(message.usage);
-        if (!usage) continue;
+        const counts = asRecord(message.usage);
+        if (!counts && (message.error || message.errorMessage || message.model === "<synthetic>" ||
+          !["stop", "length", "toolUse"].includes(asString(message.stopReason) ?? ""))) continue;
+        const usage = counts ?? {};
         pending.push({ responseId: asString(message.responseId), entryId: asString(rec.id) ?? `line${pending.length}`, ev: {
           ...base(ctx, sessionId),
           requestId: null,
@@ -39,6 +42,7 @@ export function extractPiUsage(files: string[], ctx: ExtractCtx): ExtractResult 
           ts: toIso(rec.timestamp) ?? toIso(message.timestamp) ?? null,
           provider: asString(message.provider) ?? null,
           model: asString(message.model) ?? null,
+          ...(!asString(message.responseId) && { synthetic: true, copyId: contentEvidence(message.content) }),
           input: n(usage.input),
           output: n(usage.output),
           cacheRead: n(usage.cacheRead),
@@ -46,11 +50,14 @@ export function extractPiUsage(files: string[], ctx: ExtractCtx): ExtractResult 
           cacheWrite1h: 0,
           reasoning: 0,
           measuredUsd: measured(asRecord(usage.cost)?.total),
+          ...tokenFallback(usage.totalTokens, usage.input, usage.output, usage.cacheRead, usage.cacheWrite),
         } });
       }
-      const project = resolveProject(cwd);
+      const identity = projectOf(cwd);
       // responseId is provider-global; an entry id is unique only inside one session file.
-      for (const p of pending) acc.push({ ...p.ev, sessionId, project, requestId: p.responseId ?? `${sessionId}#${p.entryId}` });
+      for (const p of pending) Object.assign(p.ev, identity, { sessionId, requestId: p.responseId ?? `${sessionId}#${p.entryId}` });
+      markCopies(pending.map(p => p.ev));
+      for (const p of pending) acc.push(p.ev);
     } catch (error) {
       acc.fail(`${file}: ${(error as Error).message}`);
     }
@@ -72,7 +79,7 @@ export function providerFromModel(model: string | null): string | null {
   return null;
 }
 
-/** conversation_id -> basename of its first workspace URI. Missing / bad DB -> empty map. */
+/** conversation_id -> path of its first workspace URI. Missing / bad DB -> empty map. */
 export function agyProjects(root: string): Map<string, string> {
   const out = new Map<string, string>();
   const path = join(root, "conversation_summaries.db");
@@ -84,7 +91,7 @@ export function agyProjects(root: string): Map<string, string> {
       try {
         const first = (JSON.parse(r.workspace_uris) as unknown[])[0];
         if (typeof first !== "string") continue;
-        const name = basename(decodeURIComponent(new URL(first).pathname).replace(/\/+$/, ""));
+        const name = decodeURIComponent(new URL(first).pathname);
         if (name) out.set(r.conversation_id, name);
       } catch {
         // unparsable URI list
@@ -116,7 +123,7 @@ export function extractAntigravityUsage(root: string, ctx: ExtractCtx): ExtractR
     try {
       const steps = new Map<string, UsageEvent[]>();
       for (const line of readFileSync(file, "utf8").split("\n")) {
-        if (!line.includes('"input_tokens"')) continue;
+        if (!/"(?:input|output|cache_read|cache_write|total)_tokens"/.test(line)) continue;
         let rec: Record<string, unknown>;
         try {
           rec = JSON.parse(line);
@@ -125,27 +132,31 @@ export function extractAntigravityUsage(root: string, ctx: ExtractCtx): ExtractR
         }
         const step = rec.step_index;
         if (typeof step !== "number" && typeof step !== "string") continue;
+        if (!["input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens", "total_tokens"].some(k => k in rec)) continue;
         const model = asString(rec.model) ?? null;
         const ev: UsageEvent = {
           ...base(ctx, sid),
-          requestId: `${sid}#${step}`,
+          requestId: asString(rec.response_id) ?? `${sid}#${step}`,
+          ...(!asString(rec.response_id) && { synthetic: true, copyId: contentEvidence(rec.content ?? rec.text ?? rec.response) }),
           granularity: "request",
           ts: toIso(rec.created_at) ?? null,
           provider: providerFromModel(model),
           model,
-          project: projects.get(sid) ?? null,
+          ...projectOf(projects.get(sid)),
           input: n(rec.input_tokens),
           output: n(rec.output_tokens),
           cacheRead: n(rec.cache_read_tokens),
           cacheWrite: n(rec.cache_write_tokens),
           cacheWrite1h: 0,
           reasoning: 0,
+          ...tokenFallback(rec.total_tokens, rec.input_tokens, rec.output_tokens, rec.cache_read_tokens, rec.cache_write_tokens),
         };
-        const key = String(step);
+        const key = asString(rec.response_id) ?? String(step);
         const list = steps.get(key);
         if (list) list.push(ev);
         else steps.set(key, [ev]);
       }
+      markCopies([...steps.values()].map(list => list[list.length - 1]));
       for (const list of steps.values()) {
         for (const ev of list.slice(0, -1)) acc.superseded(ev);
         acc.push(list[list.length - 1]);
@@ -200,14 +211,17 @@ export function extractGeminiUsage(root: string, ctx: ExtractCtx): ExtractResult
           sessionId = asString(doc.sessionId) ?? sessionId;
           messages = Array.isArray(doc.messages) ? doc.messages : [];
         }
+        const turns: UsageEvent[] = [];
         messages.forEach((raw, i) => {
           const m = asRecord(raw);
           const t = asRecord(m?.tokens);
           if (!m || !t) return;
           const cached = n(t.cached);
-          acc.push({
+          const id = asString(m.responseId) ?? asString(m.id);
+          turns.push({
             ...base(ctx, sessionId),
-            requestId: asString(m.id) ?? `${sessionId}#${i}`,
+            ...(!id && { synthetic: true, copyId: contentEvidence(m.content ?? m.text) }),
+            requestId: id ?? `${sessionId}#${i}`,
             granularity: "request",
             ts: toIso(m.timestamp) ?? null,
             provider: "google",
@@ -219,8 +233,12 @@ export function extractGeminiUsage(root: string, ctx: ExtractCtx): ExtractResult
             cacheRead: cached,
             cacheWrite: 0,
             cacheWrite1h: 0,
+            ...tokenFallback(t.total, t.output, t.thoughts,
+              [t.input, t.tool, t.cached].some(Number.isFinite) ? Math.max(cached, n(t.input) + n(t.tool)) : undefined),
           });
         });
+        markCopies(turns);
+        for (const turn of turns) acc.push(turn);
       } catch (error) {
         acc.fail(`${file}: ${(error as Error).message}`);
       }
@@ -231,26 +249,27 @@ export function extractGeminiUsage(root: string, ctx: ExtractCtx): ExtractResult
 
 // ---------------------------------------------------------------- fallback
 
-/** Session-level events from `oas stats` rows (agents without getUsage). totalOnly only when no token kinds. */
+/** Session-level events from `oas stats` rows (agents without getUsage). */
 export function statsRowsToUsage(rows: AdapterSessionStats[], ctx: ExtractCtx): ExtractResult {
   const acc = new Acc(ctx);
   for (const row of rows) {
     const t = row.tokens;
-    const kinds = !!t && [t.in, t.out, t.cacheRead, t.cacheWrite].some((v) => v !== null && v !== undefined);
     acc.push({
       ...base(ctx, row.id),
       requestId: null,
       granularity: "session",
+      startedAt: row.started,
       ts: row.ended ?? row.started ?? null,
       model: row.model,
       project: row.project,
-      input: kinds ? (t!.in ?? 0) : null,
-      output: kinds ? (t!.out ?? 0) : null,
-      cacheRead: kinds ? (t!.cacheRead ?? 0) : null,
-      cacheWrite: kinds ? (t!.cacheWrite ?? 0) : null,
-      cacheWrite1h: kinds ? 0 : null,
-      reasoning: kinds ? 0 : null,
-      totalOnly: kinds ? null : (t?.total ?? 0),
+      ...(row.projectId && { projectId: row.projectId }),
+      input: t?.in ?? 0,
+      output: t?.out ?? 0,
+      cacheRead: t?.cacheRead ?? 0,
+      cacheWrite: t?.cacheWrite ?? 0,
+      cacheWrite1h: 0,
+      reasoning: 0,
+      ...tokenFallback(t?.total, t?.in, t?.out, t?.cacheRead, t?.cacheWrite),
     });
   }
   return acc.result();

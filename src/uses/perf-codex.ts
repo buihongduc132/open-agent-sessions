@@ -4,7 +4,7 @@
  */
 import { basename } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
-import { tokenCount } from "../usage/extract-db";
+import { tokenCount } from "../usage/codex-turns";
 import { FactLog, LOAD_NEEDLE, textsOf, type LineReader } from "./perf-facts";
 import { codexList } from "./perf-lists";
 import type { OpenReader } from "./perf-types";

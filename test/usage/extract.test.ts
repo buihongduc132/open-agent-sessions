@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { UsageEvent } from "../../src/usage/types";
 import {
-  IN, IN_S, OUT, OUT_S, amt, claudeRec, claudeStreamRecords, codexDb, codexRollout, ctx, expectAmount, hermesDb, load,
+  IN, IN_S, OUT, OUT_S, agyStep, agySummariesDb, agyTranscript, amt, claudeRec, claudeStreamRecords, codexDb, codexRollout, ctx, expectAmount, hermesDb, load,
   opencodeDb, piFile, tmp, tokensOf, writeJsonl, writeText,
 } from "./fixtures";
 
@@ -209,4 +209,13 @@ describe("statsRowsToUsage (fallback)", () => {
     expectAmount(expect, r.source.shipped, amt(2, 130));
     expect(r.requestSessions).toEqual([]);
   });
+});
+
+test("antigravity resolves the project from the workspace URI", async () => {
+  const sid = "12345678-1234-4321-9876-123456789abc";
+  agyTranscript(root, sid, [agyStep({ step: 1, model: "gemini-test", input: 5, output: 6 })]);
+  agySummariesDb(root, [[sid, ["file:///x/repo-wt-a"]]]);
+  const { events } = (await extract()).extractAntigravityUsage(root, ctx("antigravity"));
+  expect(events).toHaveLength(1);
+  expect(events[0].project).toBe("repo");
 });

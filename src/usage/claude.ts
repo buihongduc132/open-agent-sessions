@@ -1,6 +1,9 @@
+import { unknownTokens } from "./dedupe";
+import { contentEvidence, markCopies, tokenFallback } from "./evidence";
+import { networkTarget } from "../shared/mounts";
 /**
- * Claude usage extractor (plan R2): one request-level event per `message.id`; the last streamed record wins,
- * earlier ones count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
+ * Claude usage extractor (plan R2): one request-level event per `message.id`; the last measured stream record wins,
+ * other records count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
  * the parsed usage records (ids, timestamps, model names, numbers only — never text) plus the byte offset read,
  * and the next run reads only the appended bytes. A shrunk or replaced file is read again from the start.
  */
@@ -9,12 +12,12 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { asRecord, asString, toIso } from "../stats/extract/common";
 import { canResume, headHash, tailHash } from "../shared/file-resume";
-import { resolveProject } from "../stats/project";
+import { projectOf } from "../stats/project";
 import { Acc, base, n, nonNeg, touchedSince, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
-/** [id, ts, model, input, outputTokens, thinking, cacheRead, cacheWrite, cacheWrite1h] */
-type Rec = [string, string | null, string | null, number, number, number, number, number, number];
+/** [id, ts, model, input, outputTokens, thinking, cacheRead, cacheWrite, cacheWrite1h, knownKinds, evidence, total] */
+type Rec = [string, string | null, string | null, number, number, number, number, number, number, boolean, string | null, number | null];
 
 interface FileEntry {
   size: number;
@@ -37,7 +40,7 @@ export interface ClaudeUsageCache {
   flush(keep: Set<string>): void;
 }
 
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 5;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -47,12 +50,13 @@ export function claudeUsageCachePath(alias: string, baseDir?: string): string {
 
 /** JSON-file cache (mode 0600). Unreadable / other-version file = empty cache. */
 export function claudeUsageCache(path: string): ClaudeUsageCache {
+  const local = !networkTarget(path);
   let map: Map<string, FileEntry> | null = null;
   const load = () => {
     if (map) return map;
     map = new Map();
     try {
-      if (existsSync(path)) {
+      if (local && existsSync(path)) {
         const raw = JSON.parse(readFileSync(path, "utf8"));
         if (raw?.v === CACHE_VERSION && raw.files && typeof raw.files === "object") {
           for (const [k, v] of Object.entries(raw.files as Record<string, FileEntry>)) map.set(k, v);
@@ -67,6 +71,7 @@ export function claudeUsageCache(path: string): ClaudeUsageCache {
     get: (f) => load().get(f),
     set: (f, e) => void load().set(f, e),
     flush(keep) {
+      if (!local) return;
       const m = load();
       for (const k of [...m.keys()]) if (!keep.has(k)) m.delete(k);
       try {
@@ -167,9 +172,9 @@ export function claudeRequest(rec: Record<string, unknown>): ClaudeRequest | nul
 }
 
 function parseLine(line: string, entry: FileEntry): void {
-  const usage = line.includes('"usage"') && line.includes('"assistant"');
+  const assistant = line.includes('"assistant"');
   const wantMeta = (entry.cwd === null && line.includes('"cwd"')) || (entry.sessionId === null && line.includes('"sessionId"'));
-  if (!usage && !wantMeta) return;
+  if (!assistant && !wantMeta) return;
   let rec: Record<string, unknown>;
   try {
     const parsed = JSON.parse(line);
@@ -180,9 +185,34 @@ function parseLine(line: string, entry: FileEntry): void {
   }
   if (entry.cwd === null) entry.cwd = asString(rec.cwd) ?? null;
   if (entry.sessionId === null) entry.sessionId = asString(rec.sessionId) ?? null;
-  const r = claudeRequest(rec);
-  if (!r) return;
-  entry.recs.push([r.id ?? `#anon${entry.anon++}`, r.ts, r.model, r.input, r.output, r.thinking, r.cacheRead, r.cacheWrite, r.cacheWrite1h]);
+  if (rec.type !== "assistant") return;
+  const message = asRecord(rec.message);
+  if (!message || rec.isApiErrorMessage || rec.isMeta || message.error ||
+    message.model === "<synthetic>" || message.stop_reason === "error") return;
+  const counts = asRecord(message.usage);
+  if (!counts) {
+    const content = message.content;
+    const hasContent = Array.isArray(content) ? content.length > 0 : !!asString(content);
+    if (message.role !== "assistant" || !asString(message.id) || !asString(message.model) ||
+      message.stop_reason === null ||
+      (!message.stop_reason && !hasContent)) return;
+  }
+  const u = counts ?? {};
+  const r = claudeRequest(rec); // null without usage: an unmetered response
+  entry.recs.push([
+    asString(message.id) ?? `#anon${entry.anon++}`,
+    toIso(rec.timestamp) ?? null,
+    asString(message.model) ?? null,
+    r?.input ?? 0,
+    r?.output ?? 0,
+    r?.thinking ?? 0,
+    r?.cacheRead ?? 0,
+    r?.cacheWrite ?? 0,
+    r?.cacheWrite1h ?? 0,
+    [u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, asRecord(u.output_tokens_details)?.thinking_tokens].some(Number.isFinite),
+    asString(message.id) ? null : contentEvidence(message.content) ?? null,
+    typeof u.total_tokens === "number" ? u.total_tokens : null,
+  ]);
 }
 
 /** A cached entry is reused only when the file grew (or kept its size) and its head and consumed tail are unchanged. */
@@ -216,9 +246,9 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
       keep.add(file);
       const entry = fileEntry(file, cache);
       const sessionId = entry.sessionId ?? basename(file, ".jsonl");
-      const project = resolveProject(entry.cwd);
+      const identity = projectOf(entry.cwd);
       const byId = new Map<string, UsageEvent[]>();
-      for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h] of entry.recs) {
+      for (const [rid, ts, model, input, out, thinking, cr, cw, cw1h, known, evidence, total] of entry.recs) {
         const id = rid.startsWith("#anon") ? `${sessionId}${rid}` : rid;
         const ev: UsageEvent = {
           ...base(ctx, sessionId),
@@ -226,21 +256,25 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
           granularity: "request",
           ts,
           model,
-          project,
+          ...identity,
           input,
           output: nonNeg(out - thinking),
           reasoning: thinking,
           cacheRead: cr,
           cacheWrite: cw,
           cacheWrite1h: cw1h,
+          ...(known ? tokenFallback(total, input, Math.max(out, thinking), cr, cw) : tokenFallback(total)),
+          ...(rid.startsWith("#anon") && { synthetic: true, copyId: evidence ?? undefined }),
         };
         const list = byId.get(id);
         if (list) list.push(ev);
         else byId.set(id, [ev]);
       }
+      if (entry.anon) markCopies([...byId.values()].map(list => list[list.length - 1]));
       for (const list of byId.values()) {
-        for (const ev of list.slice(0, -1)) acc.superseded(ev);
-        acc.push(list[list.length - 1]);
+        const winner = list.findLast(ev => !unknownTokens(ev)) ?? list[list.length - 1];
+        for (const ev of list) if (ev !== winner) acc.superseded(ev);
+        acc.push(winner);
       }
     } catch (error) {
       acc.fail(`${file}: ${(error as Error).message}`);

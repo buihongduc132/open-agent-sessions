@@ -1,3 +1,4 @@
+import { isNetworkPath, NOT_READ } from "../shared/mounts";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createLabel } from "./label";
@@ -156,8 +157,16 @@ function buildPiAdapter(
     getUsage: (window) => {
       const label = createLabel(entry);
       try {
-        const files = collectSessionDirs(resolvePiPath(entry, options)).flatMap((dirPath) => collectJsonlFiles(dirPath));
-        return extractPiUsage(files, { host: "", agent: entry.agent, alias: entry.alias, window });
+        let skipped = false;
+        const dirs = collectSessionDirs(resolvePiPath(entry, options), (path) => {
+          if (!isNetworkPath(path)) return false;
+          skipped = true;
+          return true;
+        });
+        const files = dirs.flatMap((dirPath) => collectJsonlFiles(dirPath));
+        const result = extractPiUsage(files, { host: "", agent: entry.agent, alias: entry.alias, window });
+        if (skipped) result.source.failed ??= `Pi session directory ${NOT_READ}`;
+        return result;
       } catch (error) {
         const message = errorMessage(error);
         throw new Error(message.includes(label) ? message : `${label} ${message}`);
@@ -342,8 +351,8 @@ function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): strin
 
   const configured = typeof rawPath === "string" ? rawPath : undefined;
   const home = options.homeDir ?? homedir();
-  const defaultPath = options.defaultPath ?? defaultPiSessionsDir(home);
-  const resolved = resolvePath(configured ?? defaultPath, options.configDir);
+  const defaultPath = configured ?? options.defaultPath ?? defaultPiSessionsDir(home);
+  const resolved = resolvePath(defaultPath, options.configDir);
 
   const stat = safeStat(resolved);
   if (!stat) {
@@ -358,7 +367,7 @@ function resolvePiPath(entry: OtherAgentEntry, options: PiAdapterOptions): strin
 /**
  * Collect all session directories (slug dirs containing .jsonl files).
  */
-function collectSessionDirs(rootPath: string): string[] {
+function collectSessionDirs(rootPath: string, skip?: (path: string) => boolean): string[] {
   const dirs: string[] = [];
   const entries = safeStat(rootPath);
   if (!entries || !entries.isDirectory()) return dirs;
@@ -367,6 +376,7 @@ function collectSessionDirs(rootPath: string): string[] {
   for (const name of readdirSync(rootPath)) {
     if (name.startsWith(".")) continue;
     const fullPath = join(rootPath, name);
+    if (skip?.(fullPath)) continue;
     try {
       if (statSync(fullPath).isDirectory()) {
         // Check if directory contains .jsonl files

@@ -1,10 +1,13 @@
+import { rolloutTurns } from "./codex-turns";
+import { markCopies, tokenFallback } from "./evidence";
 /**
  * SQLite-backed usage extractors: codex threads + rollouts, opencode, hermes, zcode (plan R2, A1.2).
  */
+import { isNetworkPath } from "../shared/mounts";
 import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
-import { asRecord, asString, readJsonl, tableColumns, toIso } from "../stats/extract/common";
-import { resolveProject } from "../stats/project";
+import { asRecord, asString, tableColumns, toIso } from "../stats/extract/common";
+import { projectOf } from "../stats/project";
 import { Acc, add, base, measured, n, nonNeg, touchedSince, withDb, type ExtractCtx, type ExtractResult } from "./extract-core";
 import type { UsageEvent } from "./types";
 
@@ -18,37 +21,6 @@ interface CodexThread {
   created_at: number | null;
   updated_at: number | null;
   rollout_path: string | null;
-}
-
-const USAGE_FIELDS = ["input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens", "reasoning_output_tokens"] as const;
-
-/** The two totals of a rollout `token_count` record (cumulative and of the last request); null for other records. */
-export function tokenCount(rec: Record<string, unknown>): { total?: Record<string, unknown>; last?: Record<string, unknown> } | null {
-  const payload = asRecord(rec.payload);
-  if (payload?.type !== "token_count") return null;
-  const info = asRecord(payload.info);
-  return { total: asRecord(info?.total_token_usage), last: asRecord(info?.last_token_usage) };
-}
-
-/** Per-turn deltas of the cumulative `total_token_usage` in a rollout; null when it has no token_count record. */
-function rolloutTurns(path: string): { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] | null {
-  const turns: { ts: string | null; d: Record<(typeof USAGE_FIELDS)[number], number> }[] = [];
-  let prev: Record<string, number> = {};
-  for (const rec of readJsonl(path)) {
-    const total = tokenCount(rec)?.total;
-    if (!total) continue;
-    const cur: Record<string, number> = {};
-    const d = {} as Record<(typeof USAGE_FIELDS)[number], number>;
-    let any = false;
-    for (const f of USAGE_FIELDS) {
-      cur[f] = n(total[f]);
-      d[f] = nonNeg(cur[f] - (prev[f] ?? 0));
-      if (d[f]) any = true;
-    }
-    prev = cur;
-    if (any) turns.push({ ts: toIso(rec.timestamp) ?? null, d });
-  }
-  return turns.length || Object.keys(prev).length ? turns : null;
 }
 
 export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResult {
@@ -67,14 +39,14 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
     db?.close();
   }
   for (const t of threads) {
-    const project = resolveProject(t.cwd);
+    const identity = projectOf(t.cwd);
     const model = t.model || null;
     const updatedIso = toIso(t.updated_at) ?? toIso(t.created_at) ?? null;
     let turns: ReturnType<typeof rolloutTurns> = null;
-    if (t.rollout_path && existsSync(t.rollout_path)) {
+    if (t.rollout_path && !isNetworkPath(t.rollout_path) && existsSync(t.rollout_path)) {
       if (!touchedSince(t.rollout_path, ctx.window.since)) {
         // Old rollout: every turn predates the window. Counted as one out-of-window request record, not read.
-        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, project, totalOnly: t.tokens_used ?? 0 };
+        const ev: UsageEvent = { ...base(ctx, t.id), requestId: `${t.id}#old`, granularity: "request", ts: updatedIso, model, ...identity, totalOnly: t.tokens_used };
         acc.requestSessions.add(`${ctx.agent}|${t.id}`);
         add(acc.source.raw, ev);
         add(acc.source.outOfWindow, ev);
@@ -87,22 +59,24 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
       }
     }
     if (turns) {
-      turns.forEach((turn, i) => {
-        acc.push({
-          ...base(ctx, t.id),
-          requestId: `${t.id}#${i + 1}`,
-          granularity: "request",
-          ts: turn.ts,
-          model,
-          project,
-          input: nonNeg(turn.d.input_tokens - turn.d.cached_input_tokens),
-          cacheRead: turn.d.cached_input_tokens,
-          cacheWrite: turn.d.cache_write_input_tokens,
-          cacheWrite1h: 0,
-          output: nonNeg(turn.d.output_tokens - turn.d.reasoning_output_tokens),
-          reasoning: turn.d.reasoning_output_tokens,
-        });
-      });
+      const requests = turns.turns.map((turn, i): UsageEvent => ({
+        ...base(ctx, t.id),
+        requestId: turn.requestId ?? `${t.id}#${i + 1}`,
+        synthetic: !turn.requestId,
+        granularity: "request",
+        ts: turn.ts,
+        model,
+        ...identity,
+        input: nonNeg(turn.d.input_tokens - turn.d.cached_input_tokens),
+        cacheRead: turn.d.cached_input_tokens,
+        cacheWrite: turn.d.cache_write_input_tokens,
+        cacheWrite1h: 0,
+        output: nonNeg(turn.d.output_tokens - turn.d.reasoning_output_tokens),
+        reasoning: turn.d.reasoning_output_tokens,
+        ...turn.fallback,
+      }));
+      markCopies(requests, turns.context);
+      for (const request of requests) acc.push(request);
       acc.requestSessions.add(`${ctx.agent}|${t.id}`);
       continue;
     }
@@ -110,10 +84,11 @@ export function extractCodexUsage(dbPath: string, ctx: ExtractCtx): ExtractResul
       ...base(ctx, t.id),
       requestId: null,
       granularity: "session",
+      startedAt: toIso(t.created_at) ?? null,
       ts: updatedIso,
       model,
-      project,
-      totalOnly: t.tokens_used ?? 0,
+      ...identity,
+      totalOnly: t.tokens_used,
     });
   }
   return acc.result();
@@ -147,8 +122,10 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
       } catch {
         continue;
       }
-      const tokens = asRecord(d.tokens);
-      if (!tokens) continue;
+      const counts = asRecord(d.tokens);
+      if (!counts && (d.error || d.modelID === "<synthetic>" || d.finish === "error" || d.finish === "aborted" ||
+        (!asString(d.finish) && !asRecord(d.time)?.completed))) continue;
+      const tokens = counts ?? {};
       const cache = asRecord(tokens.cache);
       acc.push({
         ...base(ctx, r.session_id),
@@ -157,7 +134,7 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
         ts: toIso(asRecord(d.time)?.created) ?? toIso(r.time_created) ?? null,
         provider: asString(d.providerID) ?? null,
         model: asString(d.modelID) ?? null,
-        project: resolveProject(dirs.get(r.session_id) ?? null),
+        ...projectOf(dirs.get(r.session_id) ?? null),
         input: n(tokens.input),
         output: n(tokens.output),
         reasoning: n(tokens.reasoning),
@@ -165,6 +142,7 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
         cacheWrite: n(cache?.write),
         cacheWrite1h: 0,
         measuredUsd: measured(d.cost),
+        ...tokenFallback(tokens.total, tokens.input, tokens.output, tokens.reasoning, cache?.read, cache?.write),
       });
     }
   } catch (error) {
@@ -209,10 +187,11 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
         ...base(ctx, r.id),
         requestId: null,
         granularity: "session",
+        startedAt: toIso(r.started_at) ?? null,
         ts: toIso(r.ended_at) ?? toIso(r.started_at) ?? null,
         provider: r.billing_provider || null,
         model: r.model || null,
-        project: resolveProject(r.cwd),
+        ...projectOf(r.cwd),
         input: n(r.input_tokens),
         output: nonNeg(n(r.output_tokens) - reasoning),
         reasoning,
@@ -220,6 +199,7 @@ export function extractHermesUsageFromDb(db: Database, ctx: ExtractCtx, label = 
         cacheWrite: n(r.cache_write_tokens),
         cacheWrite1h: 0,
         measuredUsd: measured(r.actual_cost_usd),
+        ...tokenFallback(null, r.input_tokens, r.output_tokens, r.cache_read_tokens, r.cache_write_tokens, r.reasoning_tokens),
       });
     }
   } catch (error) {
@@ -280,13 +260,14 @@ export function extractZcodeUsageFromDb(db: Database, ctx: ExtractCtx, label = "
         ts: toIso(r.completed_at) ?? toIso(r.started_at) ?? null,
         provider: zcodeProvider(r.provider_id),
         model: r.model_id || null,
-        project: resolveProject(dirs.get(r.session_id) ?? null),
+        ...projectOf(dirs.get(r.session_id) ?? null),
         input: nonNeg(n(r.input_tokens) - cr - cw),
         output: nonNeg(n(r.output_tokens) - reasoning),
         reasoning,
         cacheRead: cr,
         cacheWrite: cw,
         cacheWrite1h: 0,
+        ...tokenFallback(null, r.input_tokens, r.output_tokens, r.cache_read_input_tokens, r.cache_creation_input_tokens, r.reasoning_tokens),
       });
     }
   } catch (error) {

@@ -160,8 +160,8 @@ describe("A2.4 ssh HOST COMMAND", () => {
 });
 
 describe("A2.7 rules version and built-ins", () => {
-  test("USES_RULES_VERSION is uses-3 (A3)", () => {
-    expect(USES_RULES_VERSION as string).toBe("uses-3");
+  test("USES_RULES_VERSION is uses-4 (BN-141)", () => {
+    expect(USES_RULES_VERSION as string).toBe("uses-4");
   });
   test("typed /goal and /loop are built-ins", async () => {
     for (const text of ["/goal ship it", "/loop 5m /foo", slashCommand("goal"), slashCommand("loop")]) {

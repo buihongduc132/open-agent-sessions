@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { collectAllStats } from "../src/stats/hosts";
+import { collectAllStats, defaultRunRemote } from "../src/stats/hosts";
 import { writeSnapshot } from "../src/stats/collect";
 import type { AdapterHandle, AdapterRegistry } from "../src/core/types";
 import type { AdapterSessionStats, SessionStats } from "../src/stats/types";
@@ -150,4 +150,53 @@ describe("collectAllStats (T8, G1 G5 G7)", () => {
     await collectAllStats(cfg, registry(), {});
     expect(existsSync(marker)).toBe(false);
   });
+});
+
+test("timed-out pull leaves no remote process or descendant", async () => {
+  // A disconnected ssh client cannot signal the remote shell.
+  writeFileSync(join(bin, "ssh"), `#!/bin/sh
+for last; do :; done
+sh -c "$last" &
+wait $!
+`);
+  const fake = join(root, "oas");
+  const pidFile = join(root, "pids");
+  writeFileSync(fake, `#!/bin/sh
+sleep 30 &
+child=$!
+trap 'wait "$child"; exit 0' TERM
+echo "$$ $child" > "${pidFile}"
+wait "$child"
+`, { mode: 0o755 });
+  const recorded = () => readFileSync(pidFile, "utf8").trim().split(/\s+/).map(Number);
+  const valid = (pid: number) => Number.isSafeInteger(pid) && pid > 1;
+  try {
+    const result = await defaultRunRemote(
+      { name: "main2", ssh: "main2", oas: fake, enabled: true, timeout_s: 1 },
+      ["usage", "--local-only"],
+    );
+    expect(result).toEqual({ exitCode: 124, stdout: "", stderr: "timed out after 1s" });
+    const pids = recorded();
+    expect(pids).toHaveLength(2);
+    expect(pids.every(valid)).toBe(true);
+    expect(pids[0]).not.toBe(pids[1]);
+    await Bun.sleep(1500);
+    const survivors = pids.filter((pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+        return false;
+      }
+    });
+    expect(survivors).toEqual([]);
+  } finally {
+    if (existsSync(pidFile)) {
+      for (const pid of recorded().filter(valid).reverse()) {
+        try { process.kill(pid, "SIGKILL"); } catch { /* already exited */ }
+        await Bun.sleep(50);
+      }
+    }
+  }
 });
