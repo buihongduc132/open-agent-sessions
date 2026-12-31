@@ -2,9 +2,10 @@
  * D3: which item files a shell command reads or writes (also in `for` loops and over ssh), and the tool calls inside codex `exec` JavaScript.
  * A small quote-aware splitter, not a shell: heredoc bodies and comments are dropped, `VAR=path` and `cd` are followed.
  */
-import { expandBraces, normalizeName, pathUse, type Sink } from "./names";
+import { expandBraces, inLoadRoot, normalizeName, pathUse, type Sink } from "./names";
 
 const READERS = new Set(["cat", "bat", "head", "tail", "less", "nl", "awk"]);
+const SEARCHERS = new Set(["rg", "grep", "egrep", "fgrep", "fd", "find", "ls", "eza"]);
 const PREFIX_WORDS = new Set(["if", "then", "else", "elif", "do", "while", "until", "!", "{", "time", "nohup", "nice", "command", "exec"]);
 const HEREDOC = /<<-?\s*(\\?)(["']?)([A-Za-z_][A-Za-z0-9_]*)\2/g;
 
@@ -199,6 +200,16 @@ function sshCommand(args: string[]): string {
   return args.slice(i).join(" ");
 }
 
+/** The arguments of awk without its program: the first word that is no option, unless `-f` names a program file. */
+function awkFiles(args: string[]): string[] {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "-f") return args;
+    if (args[i] === "-F" || args[i] === "-v") i++;
+    else if (!args[i].startsWith("-")) return args.slice(i + 1);
+  }
+  return [];
+}
+
 function runSegment(words: string[], shell: Shell): void {
   const { vars, add, depth } = shell;
   const i = commandStart(words, vars);
@@ -217,7 +228,7 @@ function runSegment(words: string[], shell: Shell): void {
     const dir = args.find((a) => !a.startsWith("-"));
     if (dir) shell.cwd = joinPath(shell.cwd, dir);
   } else if (READERS.has(cmd)) {
-    for (const a of args) if (!a.startsWith("-")) pathUse(joinPath(shell.cwd, a), "read", add);
+    for (const a of cmd === "awk" ? awkFiles(args) : args) if (!a.startsWith("-")) pathUse(joinPath(shell.cwd, a), "read", add);
   } else if (cmd === "sed") {
     const inPlace = args.some((a) => /^-[A-Za-z]*i/.test(a) || a.startsWith("--in-place"));
     const quiet = args.some((a) => /^-[A-Za-z]*n[A-Za-z]*$/.test(a) || a === "--quiet" || a === "--silent");
@@ -227,7 +238,10 @@ function runSegment(words: string[], shell: Shell): void {
     if ((verb === "read" || verb === "get" || verb === "run") && name) {
       const n = normalizeName(name);
       if (n) add(n.kind, n.name, "called");
-    }
+    } else if (verb === "list" || verb === "search") add.search?.();
+  } else if (add.search && SEARCHERS.has(cmd)) {
+    const targets = args.filter((a) => !a.startsWith("-")).map((a) => joinPath(shell.cwd, a));
+    if ((targets.length ? targets : [shell.cwd ?? ""]).some(inLoadRoot)) add.search();
   } else if ((cmd === "bash" || cmd === "sh" || cmd === "zsh") && depth < 2) {
     const c = args.findIndex((a) => /^-[a-z]*c$/.test(a));
     if (c >= 0 && args[c + 1]) runText(args[c + 1], shell.cwd, shell);

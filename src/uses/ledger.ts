@@ -39,7 +39,6 @@ CREATE TABLE IF NOT EXISTS events (
   agent TEXT NOT NULL, alias TEXT NOT NULL, session_id TEXT NOT NULL, ts TEXT NOT NULL,
   kind TEXT NOT NULL, name TEXT NOT NULL, how TEXT NOT NULL, loose INTEGER NOT NULL,
   host TEXT NOT NULL, project TEXT, file TEXT, uuid TEXT,
-  load_calls INTEGER, load_ms INTEGER, load_tokens INTEGER,
   PRIMARY KEY (agent, alias, session_id, ts, kind, name, how)
 );
 CREATE TABLE IF NOT EXISTS files (
@@ -53,14 +52,7 @@ CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `;
 
 /** Columns that a ledger of an earlier version does not have yet. */
-const ADDED = [
-  ["events", "uuid", "TEXT"],
-  ["events", "load_calls", "INTEGER"],
-  ["events", "load_ms", "INTEGER"],
-  ["events", "load_tokens", "INTEGER"],
-  ["files", "mtime", "REAL"],
-  ["files", "born", "REAL"],
-] as const;
+const ADDED = [["events", "uuid", "TEXT"], ["files", "mtime", "REAL"], ["files", "born", "REAL"]] as const;
 
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
@@ -85,8 +77,7 @@ function addColumns(db: Database): void {
 const HISTORY = "'%/history.jsonl'";
 /** A forked claude session starts with copies of records (same uuid): the file that was born first keeps them. */
 const EVENTS_SQL = `
-SELECT e.agent, e.alias, e.session_id, e.ts, e.kind, e.name, e.how, e.loose, e.host, e.project,
-       e.load_calls, e.load_ms, e.load_tokens
+SELECT e.agent, e.alias, e.session_id, e.ts, e.kind, e.name, e.how, e.loose, e.host, e.project
 FROM events e LEFT JOIN files f ON f.path = e.file
 WHERE e.ts >= ? AND e.ts <= ?
   AND NOT (e.how = 'typed' AND coalesce(e.file, '') LIKE ${HISTORY} AND EXISTS (
@@ -161,9 +152,6 @@ interface EventRow {
   loose: number;
   host: string;
   project: string | null;
-  load_calls: number | null;
-  load_ms: number | null;
-  load_tokens: number | null;
 }
 
 export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
@@ -174,21 +162,14 @@ export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
   setup(db);
 
   const insert = db.query(
-    "INSERT INTO events (agent, alias, session_id, ts, kind, name, how, loose, host, project, file, uuid, load_calls, load_ms, load_tokens)" +
-      " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" +
-      " ON CONFLICT (agent, alias, session_id, ts, kind, name, how) DO UPDATE SET" +
-      " loose = max(events.loose, excluded.loose)," +
-      " load_calls = coalesce(excluded.load_calls, events.load_calls)," +
-      " load_ms = coalesce(excluded.load_ms, events.load_ms)," +
-      " load_tokens = coalesce(excluded.load_tokens, events.load_tokens)" +
-      " WHERE excluded.loose > events.loose OR excluded.load_calls IS NOT NULL OR excluded.load_ms IS NOT NULL OR excluded.load_tokens IS NOT NULL",
+    "INSERT INTO events (agent, alias, session_id, ts, kind, name, how, loose, host, project, file, uuid)" +
+      " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" +
+      " ON CONFLICT (agent, alias, session_id, ts, kind, name, how) DO UPDATE SET loose = excluded.loose" +
+      " WHERE excluded.loose > events.loose",
   );
   const insertAll = (events: StoredEvent[], file: string | null) => {
     for (const e of events) {
-      insert.run(
-        e.agent, e.alias, e.sessionId, e.ts, e.kind, e.name, e.how, e.loose ? 1 : 0, e.host, e.project, file, e.uuid ?? null,
-        e.loadCalls ?? null, e.loadMs ?? null, e.loadTokens ?? null,
-      );
+      insert.run(e.agent, e.alias, e.sessionId, e.ts, e.kind, e.name, e.how, e.loose ? 1 : 0, e.host, e.project, file, e.uuid ?? null);
     }
   };
   const stored = (file: string) => db.query<{ rules: string }, [string]>("SELECT rules FROM files WHERE path = ?").get(file);
@@ -243,24 +224,18 @@ export function openUseLedger(path: string = defaultUsesPath()): UseLedger {
       return db
         .query<EventRow, [string, string]>(EVENTS_SQL)
         .all(since, until)
-        .map((r) => {
-          const ev: UseEvent = {
-            host: r.host,
-            agent: r.agent,
-            alias: r.alias,
-            sessionId: r.session_id,
-            ts: r.ts,
-            project: r.project,
-            kind: r.kind as ItemKind | "any",
-            name: r.name,
-            how: r.how as UseHow,
-            loose: r.loose === 1,
-          };
-          if (r.load_calls !== null) ev.loadCalls = r.load_calls;
-          if (r.load_ms !== null) ev.loadMs = r.load_ms;
-          if (r.load_tokens !== null) ev.loadTokens = r.load_tokens;
-          return ev;
-        });
+        .map((r) => ({
+          host: r.host,
+          agent: r.agent,
+          alias: r.alias,
+          sessionId: r.session_id,
+          ts: r.ts,
+          project: r.project,
+          kind: r.kind as ItemKind | "any",
+          name: r.name,
+          how: r.how as UseHow,
+          loose: r.loose === 1,
+        }));
     },
     isDated: (path) => db.query("SELECT 1 FROM dated WHERE path = ?").get(path) !== null,
     noteDays(agent, alias, days, dated) {

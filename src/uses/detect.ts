@@ -3,7 +3,8 @@
  * Shell and codex-JavaScript parsing live in detect-shell.ts. A rule change needs a USES_RULES_VERSION bump.
  */
 import { asRecord, asString } from "../stats/extract/common";
-import { classifyPath, normalizeName, pathUse, type Sink } from "./names";
+import { classifyExtra, classifyPath, normalizeName, pathUse, type Sink } from "./names";
+import type { LoadRef } from "./perf-types";
 import { codexCalls, shellUses } from "./detect-shell";
 import { SCAN_LIMIT, type RefKind, type UseHow, type UseRef } from "./types";
 
@@ -102,11 +103,17 @@ function walk(tool: string, raw: unknown, add: Sink, depth: number): void {
       if (inner) walk(inner, rec.tool_input ?? rec.arguments ?? {}, add, depth + 1);
       return;
     }
+    if (tool === "ToolSearch") {
+      if (CMD_TOOL_QUERY.test(asString(rec.query) ?? "")) add.search?.();
+      return;
+    }
+    if (tool.endsWith("cmd_list") || tool.endsWith("cmd_search")) return add.search?.();
     if (tool === "Skill") return byName(rec.skill, "called", add);
     if (tool === "skill" || tool === "skill_view") return byName(rec.name, "called", add);
     if (tool.endsWith("cmd_get")) return byName(rec.name, "called", add);
     if (tool.endsWith("cmd_palette")) {
       if (rec.subaction === "read" || rec.subaction === "run") byName(rec.name, "called", add);
+      else if (rec.subaction === "list" || rec.subaction === "search") add.search?.();
       return;
     }
     if (SHELL_TOOLS.has(tool)) {
@@ -118,47 +125,6 @@ function walk(tool: string, raw: unknown, add: Sink, depth: number): void {
     }
   }
   if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool)) fileUses(tool, input, add);
-}
-
-/** True when a tool call is a cmd/skill discovery action (search/list) rather than a direct load. */
-export function isDiscoveryCall(tool: string, raw: unknown, depth = 0): boolean {
-  if (depth > 4) return false;
-  const input = parsed(raw);
-  const rec = asRecord(input);
-  if (rec) {
-    if (tool.endsWith("call_mcp_tool")) {
-      const inner = asString(rec.ToolName);
-      return inner ? isDiscoveryCall(inner, rec.Arguments ?? {}, depth + 1) : false;
-    }
-    if (tool === "tool_call") {
-      const calls = parsed(rec.calls);
-      for (const c of Array.isArray(calls) ? calls : [rec]) {
-        const call = asRecord(c);
-        const inner = asString(call?.name);
-        if (inner && isDiscoveryCall(inner, call!.arguments ?? {}, depth + 1)) return true;
-      }
-      return false;
-    }
-    if (tool === "use_tool" || tool.endsWith("hub_invoke")) {
-      const inner = asString(rec.tool_name);
-      return inner ? isDiscoveryCall(inner, rec.tool_input ?? rec.arguments ?? {}, depth + 1) : false;
-    }
-  }
-  if (tool.endsWith("cmd_search") || tool.endsWith("cmd_list")) return true;
-  if (tool.endsWith("cmd_palette") && rec) {
-    const act = asString(rec.subaction) ?? asString(rec.action);
-    return act === "search" || act === "list";
-  }
-  if (SHELL_TOOLS.has(tool) && rec) {
-    const action = asRecord(rec.action);
-    const command = rec.command ?? rec.cmd ?? rec.CommandLine ?? action?.command;
-    const cmdStr = Array.isArray(command) ? command.join(" ") : asString(command);
-    if (cmdStr) {
-      if (/\bcmd-pallet\s+(?:search|list)\b/.test(cmdStr)) return true;
-      if (/\b(?:rg|fd|find)\b/.test(cmdStr) && /(?:cmds|skills|prompts)\//.test(cmdStr)) return true;
-    }
-  }
-  return false;
 }
 
 /** `input` = argument object, or the JavaScript of codex `exec`, or the patch string of `apply_patch`. */
@@ -173,6 +139,37 @@ export function detectToolUse(toolName: string, input: unknown): UseRef[] {
   return scan.list();
 }
 
+/** R13: a `ToolSearch` for the tools of cmd-pallet. */
+const CMD_TOOL_QUERY = /cmd_get|cmd_search|cmd_list|cmd_palette|cmd-pallet/;
+
+/**
+ * The load view of the same walker (cost pass, R7, R13): what one tool call brings into the context. A write is no
+ * load, and neither is a call that opens more than SCAN_LIMIT items or files.
+ */
+export function detectLoads(toolName: string, input: unknown): LoadRef[] {
+  const refs = refSet();
+  const files = new Map<string, LoadRef>();
+  let searched = false;
+  const add: Sink = (kind, name, how, loose) => refs.add(kind, name, how, loose);
+  add.path = (path, how) => {
+    const extra = how === "read" ? classifyExtra(path) : null;
+    if (extra) files.set(`${extra.target}\u0000${extra.name}`, { ...extra, route: "file" });
+  };
+  add.search = () => void (searched = true);
+  walk(toolName, input, add, 0);
+  const items = new Map<string, LoadRef>();
+  for (const r of refs.list()) {
+    const key = `${r.kind}\u0000${r.name}`;
+    if ((r.how === "called" || r.how === "read") && !items.has(key)) {
+      items.set(key, { target: "item", kind: r.kind, name: r.name, route: r.how === "called" ? "tool" : "file" });
+    }
+  }
+  const out = [...items.values(), ...files.values()];
+  if (out.length > SCAN_LIMIT) return [];
+  if (searched) out.push({ target: "search", kind: "cmd", name: "", route: "tool" });
+  return out;
+}
+
 const MARKER = /<auto-injected-cmd-pallet-content: ([^>\n]+?)>\r?\n<location> ([^\n]+?) \(match: /g;
 
 /** Inject-hook blocks: one typed ref per marker. The file body and later `(READ by …)` lines are no use. */
@@ -184,6 +181,23 @@ export function detectInjected(text: string): UseRef[] {
     if (n) refs.add(classifyPath(m[2])?.kind ?? (m[2].endsWith("SKILL.md") ? "skill" : "cmd"), n.name, "typed");
   }
   return refs.list();
+}
+
+/** The same blocks with their size: tag to closing tag (R5, text that was in the context without a call). */
+export function injectedBlocks(text: string): { kind: RefKind; name: string; chars: number }[] {
+  if (ROOM_BOT.test(text.trimStart())) return [];
+  const starts = [...text.matchAll(MARKER)];
+  const out: { kind: RefKind; name: string; chars: number }[] = [];
+  let done = 0;
+  starts.forEach((m, i) => {
+    const ref = detectInjected(m[0])[0];
+    if (!ref || m.index! < done) return; // a marker quoted inside the block before it
+    const close = `<auto-injected-cmd-pallet-content: ${m[1]}/>`;
+    const found = text.indexOf(close, m.index);
+    done = found < 0 ? (starts[i + 1]?.index ?? text.length) : found + close.length;
+    out.push({ kind: ref.kind, name: ref.name, chars: done - m.index! });
+  });
+  return out;
 }
 
 /** Texts written by a harness, not by the person or agent who asks (D7). */

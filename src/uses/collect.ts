@@ -12,7 +12,9 @@ import { defaultStateDir, readLedgerLinks } from "../usage/attribute";
 import { inWindow } from "../usage/window";
 import { defaultUsesPath, openUseLedger } from "./ledger";
 import type { MountIo } from "./mounts";
-import { discoverStores, readStore } from "./readers";
+import { collectPerf } from "./perf-read";
+import type { PerfPayload } from "./perf-types";
+import { discoverStores, readStore, type FoundStore } from "./readers";
 import type { ReadResult } from "./readers-jsonl";
 import type { UseEvent, UseSource, UsesPayload } from "./types";
 import type { OfflineHost } from "./report";
@@ -53,14 +55,40 @@ function cut(p: UsesPayload, window: Window): UsesPayload {
     oldest: clamp(s.oldest),
     typedOldest: clamp(s.typedOldest ?? null),
   }));
-  return { ...p, window, events, sources };
+  return { ...p, window, events, sources, ...(p.perf ? { perf: cutPerf(p.perf, window) } : {}) };
+}
+
+/** R12: steps by their time, thread sums and active days by their day. */
+function cutPerf(perf: PerfPayload, window: Window): PerfPayload {
+  const since = window.since.slice(0, 10);
+  const until = window.until.slice(0, 10);
+  const within = (day: string) => day >= since && day <= until;
+  return {
+    steps: perf.steps.filter((s) => inWindow(s.ts, window)),
+    threads: perf.threads.filter((t) => within(t.day)),
+    active: perf.active.filter(([, , , day]) => within(day)),
+    unread: perf.unread,
+  };
 }
 
 /** One payload for this machine: every store read, events of the window from the ledger. */
 export function collectLocalUses(home: string, host: string, window: Window, opts: UsesOpts = {}): UsesPayload {
+  const stores = discoverStores(home, opts.io);
+  const uses = readUses(home, host, window, stores, opts);
+  let perf: PerfPayload | null = null;
+  try {
+    perf = collectPerf(stores, window, defaultUsesPath(home), opts.io);
+  } catch (error) {
+    process.stderr.write(`oas skills: cost pass failed: ${(error as Error).message.split("\n")[0]}\n`);
+  }
+  return { ...uses, perf };
+}
+
+/** The use pass: round 1 of `oas skills`. */
+function readUses(home: string, host: string, window: Window, stores: FoundStore[], opts: UsesOpts): UsesPayload {
   const ledger = openUseLedger(defaultUsesPath(home));
   try {
-    const read = discoverStores(home, opts.io).map((store) => {
+    const read = stores.map((store) => {
       let result: ReadResult;
       try {
         result = readStore(store, window.since, ledger, opts.io);
@@ -82,7 +110,7 @@ export function collectLocalUses(home: string, host: string, window: Window, opt
     }));
     const sessions = new Set(events.map((e) => e.sessionId));
     const links = readLedgerLinks(defaultStateDir(home)).links.filter(([sid]) => sessions.has(sid));
-    return { host, window, events, sources, links, sessionCount: sessions.size, turnCount: events.length };
+    return { host, window, events, sources, links };
   } finally {
     ledger.close();
   }

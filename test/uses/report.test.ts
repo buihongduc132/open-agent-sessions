@@ -27,6 +27,12 @@ function payload(events: UseEvent[], host = "bhd-main4", over: Partial<UsesPaylo
   return { host, window: WINDOW, events, sources: [source(host)], links: [], ...over };
 }
 
+/** Cost data and proven evidence for every store of the rows, so that they count in shares (R8, R8b). */
+const measured = (host: string): Partial<UsesPayload> => ({
+  perf: { steps: [], threads: [], active: [], unread: [] },
+  sources: ["claude:clipwx", "codex:main", "pi:main"].map((s) => source(host, { source: s })),
+});
+
 async function build(
   catalog: CatalogEntry[],
   events: UseEvent[],
@@ -303,13 +309,13 @@ describe("rows and hosts [U4]", () => {
     const main2 = [use({ host: "bhd-main2", sessionId: "s3", agent: "pi", ts: at(2) })];
     const r = await build(catalog, [], {
       payloads: [
-        payload(events, "bhd-main4", { links: [["s1", "C1:111.1"], ["s1", "C2:222.2"]] }),
-        payload(main2, "bhd-main2"),
+        payload(events, "bhd-main4", { links: [["s1", "C1:111.1"], ["s1", "C2:222.2"]], ...measured("bhd-main4") }),
+        payload(main2, "bhd-main2", measured("bhd-main2")),
       ],
     });
     const row = (over: Partial<UseRow>): UseRow => ({
       kind: "cmd", name: "spb-plan", host: "bhd-main4", agent: "claude", alias: "clipwx", sessionId: "s1",
-      project: "proj-alpha", thread: "C1:111.1", day: "2026-12-20", typed: 0, called: 0, read: 0, last: "", ...over,
+      project: "proj-alpha", thread: "C1:111.1", day: "2026-12-20", typed: 0, called: 0, read: 0, last: "", counted: true, ...over,
     });
     const got = [...r.rows].sort((a, b) => `${a.sessionId}|${a.day}`.localeCompare(`${b.sessionId}|${b.day}`));
     expect(got).toEqual([
@@ -336,57 +342,5 @@ describe("rows and hosts [U4]", () => {
     ]);
     expect(item(r, "spb-plan").sessions).toBe(1);
     expect(r.sources.map((s) => s.host).sort()).toEqual(["bhd-main2", "bhd-main4"]);
-  });
-});
-
-describe("BN-141 summary & item.perf", () => {
-  test("emits summary (totalSessions, totalTurns, normalizedUsdPer1MTokens=3.0) and per-item perf metrics", async () => {
-    const catalog = [
-      entry("skill", "abw", { descBytes: 40, bodyBytes: 2000 } as any),
-      entry("cmd", "spb-plan", { descBytes: 0, bodyBytes: 500 } as any),
-    ];
-    const events = [
-      use({ kind: "skill", name: "abw", sessionId: "s1", ts: at(0), loadCalls: 2, loadMs: 1000, loadTokens: 400 } as any),
-      use({ kind: "skill", name: "abw", sessionId: "s2", ts: at(5), loadCalls: 3, loadMs: 2000, loadTokens: 600 } as any),
-      use({ kind: "skill", name: "abw", sessionId: "s3", ts: at(10), loadCalls: 4, loadMs: 5000, loadTokens: 1000 } as any),
-      use({ kind: "cmd", name: "spb-plan", sessionId: "s1", ts: at(15), loadCalls: 1, loadMs: 200, loadTokens: 100 } as any),
-    ];
-    const r = (await build(catalog, [], {
-      payloads: [payload(events, "bhd-main4", { sessionCount: 5, turnCount: 10 } as any)],
-    })) as any;
-
-    expect(r.summary).toEqual({
-      totalSessions: 5,
-      totalTurns: 10,
-      normalizedUsdPer1MTokens: 3.0,
-    });
-
-    const abw = item(r, "abw", "skill") as any;
-    // globalContextTokens = Math.ceil(40 / 4) * 10 = 100
-    // loadTokensTotal = 400 + 600 + 1000 = 2000
-    // loadUsd = (2000 / 1_000_000) * 3.0 = 0.006
-    // globalContextUsd = (100 / 1_000_000) * 3.0 = 0.0003
-    expect(abw.perf).toMatchObject({
-      loadCallsAvg: 3,
-      loadMsP50: 2000,
-      loadMsP95: 5000,
-      loadMsTotal: 8000,
-      loadTokensTotal: 2000,
-      globalContextTokens: 100,
-    });
-    expect(abw.perf.loadUsd).toBeCloseTo((2000 / 1_000_000) * 3.0, 8);
-    expect(abw.perf.globalContextUsd).toBeCloseTo((100 / 1_000_000) * 3.0, 8);
-
-    const spb = item(r, "spb-plan", "cmd") as any;
-    expect(spb.perf).toMatchObject({
-      loadCallsAvg: 1,
-      loadMsP50: 200,
-      loadMsP95: 200,
-      loadMsTotal: 200,
-      loadTokensTotal: 100,
-      globalContextTokens: 0,
-      globalContextUsd: 0,
-    });
-    expect(spb.perf.loadUsd).toBeCloseTo((100 / 1_000_000) * 3.0, 8);
   });
 });

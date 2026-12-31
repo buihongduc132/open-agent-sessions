@@ -138,6 +138,39 @@ function readFrom(file: string, entry: FileEntry): void {
   }
 }
 
+export interface ClaudeRequest {
+  /** `message.id`; null when the record has none. */
+  id: string | null;
+  ts: string | null;
+  model: string | null;
+  input: number;
+  output: number;
+  thinking: number;
+  cacheRead: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+}
+
+/** The request part of one transcript record; null for a record without usage. */
+export function claudeRequest(rec: Record<string, unknown>): ClaudeRequest | null {
+  if (rec.type !== "assistant") return null;
+  const message = asRecord(rec.message);
+  const u = asRecord(message?.usage);
+  if (!message || !u) return null;
+  const cacheWrite = n(u.cache_creation_input_tokens);
+  return {
+    id: asString(message.id) ?? null,
+    ts: toIso(rec.timestamp) ?? null,
+    model: asString(message.model) ?? null,
+    input: n(u.input_tokens),
+    output: n(u.output_tokens),
+    thinking: n(asRecord(u.output_tokens_details)?.thinking_tokens),
+    cacheRead: n(u.cache_read_input_tokens),
+    cacheWrite,
+    cacheWrite1h: Math.min(cacheWrite, n(asRecord(u.cache_creation)?.ephemeral_1h_input_tokens)),
+  };
+}
+
 function parseLine(line: string, entry: FileEntry): void {
   const assistant = line.includes('"assistant"');
   const wantMeta = (entry.cwd === null && line.includes('"cwd"')) || (entry.sessionId === null && line.includes('"sessionId"'));
@@ -165,17 +198,17 @@ function parseLine(line: string, entry: FileEntry): void {
       (!message.stop_reason && !hasContent)) return;
   }
   const u = counts ?? {};
-  const cw = n(u.cache_creation_input_tokens);
+  const r = claudeRequest(rec); // null without usage: an unmetered response
   entry.recs.push([
     asString(message.id) ?? `#anon${entry.anon++}`,
     toIso(rec.timestamp) ?? null,
     asString(message.model) ?? null,
-    n(u.input_tokens),
-    n(u.output_tokens),
-    n(asRecord(u.output_tokens_details)?.thinking_tokens),
-    n(u.cache_read_input_tokens),
-    cw,
-    Math.min(cw, n(asRecord(u.cache_creation)?.ephemeral_1h_input_tokens)),
+    r?.input ?? 0,
+    r?.output ?? 0,
+    r?.thinking ?? 0,
+    r?.cacheRead ?? 0,
+    r?.cacheWrite ?? 0,
+    r?.cacheWrite1h ?? 0,
     [u.input_tokens, u.output_tokens, u.cache_read_input_tokens, u.cache_creation_input_tokens, asRecord(u.output_tokens_details)?.thinking_tokens].some(Number.isFinite),
     asString(message.id) ? null : contentEvidence(message.content) ?? null,
     typeof u.total_tokens === "number" ? u.total_tokens : null,

@@ -47,6 +47,35 @@ function matchLines(lines: string, re: RegExp, skip: readonly string[], onLine: 
 }
 
 /**
+ * The complete lines of an open file from byte `from`, in chunks (bounded memory). `onLines` gets each run of lines:
+ * the first `length` bytes of `buf`, ending with a newline. Returns the position after the last complete line.
+ */
+export function eachLine(fd: number, from: number, size: number, onLines: (buf: Buffer, length: number) => void): number {
+  let buf = (shared ??= Buffer.allocUnsafe(CHUNK));
+  let pos = from;
+  while (pos < size) {
+    const want = Math.min(buf.length, size - pos);
+    let got = 0;
+    while (got < want) {
+      const r = readSync(fd, buf as unknown as Uint8Array, got, want - got, pos + got);
+      if (r <= 0) break;
+      got += r;
+    }
+    if (got === 0) break;
+    const lastNl = buf.subarray(0, got).lastIndexOf(NEWLINE);
+    if (lastNl < 0) {
+      if (got < buf.length) break; // unfinished last line: next run
+      buf = Buffer.allocUnsafe(buf.length * 2); // one line longer than the buffer
+      continue;
+    }
+    onLines(buf, lastNl + 1);
+    pos += lastNl + 1;
+    if (buf.length > CHUNK) buf = shared!;
+  }
+  return pos;
+}
+
+/**
  * Read `file` from `state.offset` (from 0 when head or tail changed) up to the last complete line. The state passed
  * to `onRecord` is the returned one, so `sessionId` / `cwd` set there are kept. `api-request-blob` lines and lines
  * holding a `skip` mark are never parsed; bad JSON lines are ignored.
@@ -67,25 +96,8 @@ export function readNewLines(
         : { size: 0, offset: 0, head: "", tail: "", sessionId: null, cwd: null };
     const re = needleRe(needles);
     const marks = ['"type":"api-request-blob"', ...skip];
-    let buf = (shared ??= Buffer.allocUnsafe(CHUNK));
-    let pos = next.offset;
-    while (pos < size) {
-      const want = Math.min(buf.length, size - pos);
-      let got = 0;
-      while (got < want) {
-        const r = readSync(fd, buf as unknown as Uint8Array, got, want - got, pos + got);
-        if (r <= 0) break;
-        got += r;
-      }
-      if (got === 0) break;
-      const lastNl = buf.subarray(0, got).lastIndexOf(NEWLINE);
-      if (lastNl < 0) {
-        if (got < buf.length) break; // unfinished last line: next run
-        buf = Buffer.allocUnsafe(buf.length * 2); // one line longer than the buffer
-        continue;
-      }
-      const view = buf.toString("latin1", 0, lastNl + 1);
-      matchLines(view, re, marks, (start, end) => {
+    const pos = eachLine(fd, next.offset, size, (buf, length) => {
+      matchLines(buf.toString("latin1", 0, length), re, marks, (start, end) => {
         let rec: unknown;
         try {
           rec = JSON.parse(buf.toString("utf8", start, end));
@@ -94,9 +106,7 @@ export function readNewLines(
         }
         if (rec && typeof rec === "object" && !Array.isArray(rec)) onRecord(rec as Record<string, unknown>, next);
       });
-      pos += lastNl + 1;
-      if (buf.length > CHUNK) buf = shared!;
-    }
+    });
     next.offset = pos;
     next.size = size;
     next.head = headHash(fd, size);

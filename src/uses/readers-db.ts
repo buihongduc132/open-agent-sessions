@@ -65,6 +65,17 @@ function parse(data: unknown): unknown {
 
 // ---------------------------------------------------------------- hermes
 
+/** The tool calls of the `tool_calls` column of one assistant row. */
+export function hermesCalls(toolCalls: unknown): { id: string | undefined; name: string; args: unknown }[] {
+  const calls = parse(toolCalls);
+  return (Array.isArray(calls) ? calls : []).flatMap((call) => {
+    const c = asRecord(call);
+    const fn = asRecord(c?.function);
+    const name = asString(fn?.name);
+    return name ? [{ id: asString(c!.id) ?? asString(c!.call_id), name, args: fn!.arguments }] : [];
+  });
+}
+
 interface HermesRow {
   id: number;
   session_id: string;
@@ -103,12 +114,7 @@ export const readHermes: StoreReader = (store, since, ledger, io) =>
             // the text of a sub-agent session is its brief (D7)
             if (session?.source !== "subagent" && r.content) refs = [...typed(r.content), ...injected(r.content)];
           } else {
-            const calls = parse(r.tool_calls);
-            for (const call of Array.isArray(calls) ? calls : []) {
-              const fn = asRecord(asRecord(call)?.function);
-              const name = asString(fn?.name);
-              if (name) refs.push(...detectToolUse(name, fn!.arguments));
-            }
+            for (const call of hermesCalls(r.tool_calls)) refs.push(...detectToolUse(call.name, call.args));
           }
           if (refs.length) {
             toEvents(store, { sessionId: r.session_id, ts: toIso(r.timestamp), project: useProject(session?.cwd, io), refs }, events);

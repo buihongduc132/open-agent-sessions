@@ -4,6 +4,8 @@
  * Metadata only: no prompt, message text, title or secret in any of these shapes.
  */
 
+import type { PerfPayload, PerfReport } from "./perf-types";
+
 export type ItemKind = "cmd" | "skill";
 /** `any` = the record does not say which one; the report resolves it against the catalog. */
 export type RefKind = ItemKind | "any";
@@ -36,9 +38,6 @@ export interface UseEvent extends UseRef {
   /** ISO, never null: records without a timestamp take the file mtime. */
   ts: string;
   project: string | null;
-  loadCalls?: number;
-  loadMs?: number;
-  loadTokens?: number;
 }
 
 /** One session store on this machine. root = directory or sqlite file, by agent. */
@@ -70,8 +69,8 @@ export interface UsesPayload {
   sources: UseSource[];
   /** [sessionId, "channel:thread_ts"] from local app ledgers, oldest first. */
   links: [string, string][];
-  sessionCount?: number;
-  turnCount?: number;
+  /** Cost pass (perf-types.ts). null = it failed; absent = an older oas. */
+  perf?: PerfPayload | null;
 }
 
 export interface CatalogEntry {
@@ -86,8 +85,6 @@ export interface CatalogEntry {
   /** Earlier names from git renames that are no longer in the catalog; their uses count for this item. */
   formerNames: string[];
   path: string;
-  descBytes?: number;
-  bodyBytes?: number;
 }
 
 /**
@@ -99,23 +96,11 @@ export type ItemStatus = "used" | "rare" | "never" | "new" | "undated";
 export const ITEM_STATUSES: readonly ItemStatus[] = ["used", "rare", "never", "new", "undated"];
 export const RARE_MAX_SESSIONS = 2;
 
-export interface ItemPerf {
-  loadCallsAvg: number;
-  loadMsP50: number;
-  loadMsP95: number;
-  loadMsTotal: number;
-  loadTokensTotal: number;
-  loadUsd: number;
-  globalContextTokens: number;
-  globalContextUsd: number;
-}
-
 export interface ReportItem extends CatalogEntry {
   sessions: number;
   uses: number;
   lastUsed: string | null;
   status: ItemStatus;
-  perf?: ItemPerf;
 }
 
 /** One item in one session on one UTC day. */
@@ -135,6 +120,8 @@ export interface UseRow {
   called: number;
   read: number;
   last: string;
+  /** false = the day is outside the proven evidence of its store: left out of shares only (R8, R8b). */
+  counted: boolean;
 }
 
 /** stale = the machine did not answer; its last good payload (savedAt) is used. offline = no payload at all. */
@@ -143,12 +130,6 @@ export interface ReportHost {
   state: "live" | "stale" | "offline";
   savedAt?: string;
   error?: string;
-}
-
-export interface SkillsSummary {
-  totalSessions: number;
-  totalTurns: number;
-  normalizedUsdPer1MTokens: number;
 }
 
 export interface SkillsReport {
@@ -163,7 +144,10 @@ export interface SkillsReport {
   unlisted: { name: string; sessions: number; uses: number; lastUsed: string }[];
   /** Records left out of the counts. */
   excluded: { edit: number; scan: number; maintenance: number; duplicate: number };
-  summary?: SkillsSummary;
+  /** Cost of loading (perf-types.ts); null = no machine has cost data. */
+  perf: PerfReport | null;
+  /** All sessions, with a use or not, after the cut of R8. day null = distinct in the window. */
+  active: { host: string; agent: string; day: string | null; sessions: number }[];
 }
 
 export const SKILLS_FORMATS = ["json", "text", "events"] as const;
