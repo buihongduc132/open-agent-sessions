@@ -1,4 +1,4 @@
-# Cost, time and age of commands and skills: Implementation Plan (rev 5)
+# Cost, time and age of commands and skills: Implementation Plan (rev 6)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -35,7 +35,7 @@
 - Time, tool calls and requests of a load are measured on loads that needed a tool call. Text that was already in the context is shown apart and never lowers those numbers (R5).
 
 ## Baseline (measured on main4, 2026-12-30)
-- B1 Uses since 2026-11-15 by harness (called + read): claude 7,630, codex 2,369, hermes 1,767, agy 244, zcode 52. The first three hold 98 %. agy times have whole seconds only; both agy and zcode stay unmeasured [stated on the page].
+- B1 Uses since 2026-11-15 by harness (called + read): claude 7,630, codex 2,369, hermes 1,767, agy 244, zcode 52 on main4. Over all machines agy has 1,892 (10 %), most of them on main2. agy times have whole seconds only; both agy and zcode stay unmeasured [stated on the page].
 - B2 Claude `Skill` gives a result of about 30 characters at once; the body comes in the next `user` record with `isMeta` and `sourceToolUseID` = id of the call.
 - B3 The tool itself is fast (p50: Skill 0.05 s, cmd_get 0.02 s, Read 0.01 s, Bash 0.30 s). The time to load is the model request that makes the call.
 - B4 Claude Code also lists commands in every session (attachment `skill_listing`): 1,381 of 1,520 lines and about 170,000 of 215,000 characters are `pi:` lines; 743 of those are files under `_references` / `_script`, not commands. The list is sent again after compaction and as small deltas.
@@ -262,7 +262,7 @@ Live data of that version (page of 2026-12-31T00:19Z, 741 items):
 | all sessions (9,963) | sessions that have a use event | the share of all sessions [U5] is wrong; main4 alone has about 17,700 sessions |
 | turns (32,180) | number of use events | list cost is not per request; main4 claude alone has 591,514 requests |
 | load tokens | size of the arguments of the tool call | not the text that was loaded |
-| list cost of commands | fixed 0 | the claude transcripts hold 13k tokens of command lines and 14k of other files per session (B4) |
+| list cost of commands | fixed 0 | the claude transcripts hold 16.6k tokens of command lines and 17.5k of other files per session (first real run, main4) |
 
 | capability | impl A (this plan) | impl B (merged) | survivor | retire |
 |---|---|---|---|---|
@@ -273,9 +273,13 @@ Live data of that version (page of 2026-12-31T00:19Z, 741 items):
 | page: levels, tint, uses per session | css levels h1-h8 with a second hue, tint a/b, measure switch | one-hue h6-h8, `kind-*`, "n (x%)" beside the name | A | RT2 |
 | page: created in the last 7 / 14 / 30 days | view New (newest first, by date) | filter Created on every view | both, one state: see below | - |
 
-- RT1: `git merge origin/main`, then remove the code of impl B named above and its tests; keep everything else of that merge (#87-#89, catalog, network checks). `USES_RULES_VERSION` stays `uses-4`: the detection rules are the same and no machine reads its history a third time. The unused ledger columns stay in existing files and are not created in new ones. Check: `rg "DiscoveryTracker|isDiscoveryCall|estimateToolTokens|loadCalls|ItemPerf|SkillsSummary|sessionCount|turnCount|descBytes|bodyBytes" src test` is empty.
-- RT2: merge origin/main; the page keeps the file split of this plan; `drawPerf`, `kind-*`, `summary` and their tests go. Hash `view=perf` opens Cost, so links that were sent still work.
-- **Created filter stays** [U8]: control `Created: All / 7d / 14d / 30d` in the bar, hash `created=`, works on every view. View New uses the same state: All shows 30 days, a click on 7 / 14 / 30 there sets the filter. The hash key `days` of the RED tests becomes `created`. The tests of impl B for this filter stay.
+- RT1: `git merge origin/main`, then remove the code of impl B named above and its tests; keep everything else of that merge (#87-#89, catalog, network checks). `USES_RULES_VERSION` stays `uses-4`: the detection rules are the same and no machine reads its history a third time. The unused ledger columns stay in existing files and are not created in new ones. Check: the whole `bun test` passes and this is empty (`sessionCount` elsewhere belongs to `oas stats`):
+  `git grep -nE "DiscoveryTracker|isDiscoveryCall|estimateToolTokens|loadCalls|loadMs|loadTokens|load_(calls|ms|tokens)|ItemPerf|SkillsSummary|sessionCount|turnCount|descBytes|bodyBytes" -- src/uses src/cli test/uses`
+- RT2: merge origin/main; the page keeps the file split of this plan; `drawPerf`, `kind-*`, `summary` and their tests go. Hash `view=perf` opens Cost, so links that were sent still work. Check: the tests for the Created filter and `view=perf` pass and this is empty:
+  `git grep -nE "drawPerf|kind-(cmd|skill)|totalSessions|totalTurns|loadMs|loadTokens|globalContext" -- cmds/pi/_script/illustrate-kits cmds/pi/_script/illustrate-usage`
+- One figure goes away on purpose: the list cost per single skill (description size × number of use events). The page shows the measured list cost per group instead.
+- **Created filter stays** [U8]: control `Created: All / 7d / 14d / 30d` in the bar, hash `created=`, works on every view. View New uses the same state: All shows 30 days, a click on 7 / 14 / 30 there sets the filter. The hash key `days` of the RED tests becomes `created` (edit by the RED author, not by the implementer). The tests of impl B for this filter stay.
+- Points for T2 / T5 from the first real run: inline loads carry 0.25 calls on average (R5 says 0); 4,592 searches belong to no load; `hermes on bhd-main4` is listed as unread without a failed source.
 - An older `oas` on a peer (#90) sends `load*` fields and no `perf`: they are ignored, the machine is named in `missing`.
 - Order: finish T2 / T4 → merge main in both branches → RT1 / RT2 → T5 → T6 → T7. The other agent's plan and signoff in `bhd-notes` get one line that points here.
 
