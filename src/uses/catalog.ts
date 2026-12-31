@@ -2,7 +2,7 @@
  * The cmds and skills that exist (plan B7), with age and former names from git history.
  * A shallow clone proves no age: its history is taken from the full clone of the same origin, else `addedAt` = null.
  */
-import { existsSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { toIso } from "../stats/extract/common";
@@ -218,6 +218,13 @@ export function loadCatalog(opts: { home?: string } = {}): CatalogEntry[] {
       family = map.get(item.name) ?? null;
     }
     const description = describe(item.path);
+    let bodyBytes = 0;
+    try {
+      bodyBytes = statSync(item.path).size;
+    } catch {
+      bodyBytes = 0;
+    }
+    const descBytes = item.kind === "skill" ? Buffer.byteLength(`${item.name}\n${description}`) : 0;
     return {
       kind: item.kind,
       name: item.name,
@@ -226,6 +233,8 @@ export function loadCatalog(opts: { home?: string } = {}): CatalogEntry[] {
       legacy: description.startsWith("LEGACY"),
       ...lineage(history, item.name, current[item.kind]),
       path: item.path,
+      descBytes,
+      bodyBytes,
     };
   });
 }

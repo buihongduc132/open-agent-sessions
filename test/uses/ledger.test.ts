@@ -3,8 +3,8 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { USES_RULES_VERSION } from "../../src/uses/types";
 import { ALL_TIME, at, load, pick, retag, sandbox, use, writeText } from "./fixtures";
 
@@ -140,6 +140,7 @@ describe("use ledger", () => {
     expect(USES_RULES_VERSION).toBe("uses-4");
 
     // Simulate an older uses-3 database without load_calls, load_ms, load_tokens columns.
+    mkdirSync(dirname(dbPath()), { recursive: true });
     const legacyDb = new Database(dbPath(), { create: true });
     legacyDb.exec(`
       CREATE TABLE events (

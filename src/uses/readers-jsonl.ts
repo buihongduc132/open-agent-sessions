@@ -7,7 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { collectJsonlFiles } from "../adapters/fs-utils";
 import { asRecord, asString, toIso } from "../stats/extract/common";
 import { agyProjects } from "../usage/extract-files";
-import { detectInjected, detectToolUse, detectTyped } from "./detect";
+import { detectInjected, detectToolUse, detectTyped, isDiscoveryCall } from "./detect";
 import { readNewLines, type FileState } from "./jsonl";
 import { useProject, type MountIo } from "./mounts";
 import type { StoredEvent, UseLedger } from "./ledger";
@@ -28,11 +28,51 @@ export interface Found {
   refs: UseRef[];
   /** Record id (claude): a forked session repeats records under the same id. */
   uuid?: string;
+  loadCalls?: number;
+  loadMs?: number;
+  loadTokens?: number;
+}
+
+const DISCOVERY_WINDOW_MS = 120_000;
+
+export function estimateToolTokens(tool: string, input: unknown): number {
+  const raw = typeof input === "string" ? input : JSON.stringify(input ?? {});
+  return Math.max(1, Math.ceil((tool.length + (raw?.length ?? 0)) / 4));
+}
+
+export class DiscoveryTracker {
+  private bySession = new Map<string, { tsMs: number; tokens: number }[]>();
+
+  note(sessionId: string, ts: string | undefined, tool: string, input: unknown): void {
+    if (!ts || !isDiscoveryCall(tool, input)) return;
+    const tsMs = Date.parse(ts);
+    if (!Number.isFinite(tsMs)) return;
+    const list = this.bySession.get(sessionId) ?? [];
+    const pruned = list.filter((e) => tsMs - e.tsMs <= DISCOVERY_WINDOW_MS && tsMs >= e.tsMs);
+    pruned.push({ tsMs, tokens: estimateToolTokens(tool, input) });
+    this.bySession.set(sessionId, pruned);
+  }
+
+  consume(sessionId: string, ts: string | undefined, loadTokens: number): { loadCalls: number; loadMs: number; loadTokens: number } | undefined {
+    if (!ts) return undefined;
+    const tsMs = Date.parse(ts);
+    if (!Number.isFinite(tsMs)) return undefined;
+    const list = this.bySession.get(sessionId);
+    const active = list?.filter((e) => tsMs - e.tsMs <= DISCOVERY_WINDOW_MS && tsMs >= e.tsMs) ?? [];
+    if (list) this.bySession.delete(sessionId);
+    if (!active.length) return { loadCalls: 1, loadMs: 0, loadTokens };
+    return {
+      loadCalls: active.length + 1,
+      loadMs: Math.max(0, tsMs - active[0].tsMs),
+      loadTokens: active.reduce((sum, e) => sum + e.tokens, 0) + loadTokens,
+    };
+  }
 }
 
 export function toEvents(store: StoreRef, found: Found, into: StoredEvent[]): void {
   if (!found.ts) return;
   for (const ref of found.refs) {
+    const isLoad = ref.how === "called" || ref.how === "read";
     into.push({
       host: "",
       agent: store.agent,
@@ -42,6 +82,9 @@ export function toEvents(store: StoreRef, found: Found, into: StoredEvent[]): vo
       project: found.project,
       ...ref,
       uuid: found.uuid,
+      ...(isLoad && found.loadCalls !== undefined ? { loadCalls: found.loadCalls } : {}),
+      ...(isLoad && found.loadMs !== undefined ? { loadMs: found.loadMs } : {}),
+      ...(isLoad && found.loadTokens !== undefined ? { loadTokens: found.loadTokens } : {}),
     });
   }
 }
@@ -150,7 +193,10 @@ export function finishResult(store: StoreRef, ledger: UseLedger, failed: string 
 }
 
 /** Needles every harness shares: the files and the names that a use can be written with. */
-export const COMMON = ["SKILL.md", "prompts", "cmds/pi", "commands/pi", "cmd_get", "cmd_palette", "cmd-pallet", "skill_view", "skill_manage", "command-name>", ":cli-skill-", "skill/"];
+export const COMMON = [
+  "SKILL.md", "prompts", "cmds/pi", "commands/pi", "cmd_get", "cmd_palette", "cmd_search", "cmd_list",
+  "cmd-pallet", "skill_view", "skill_manage", "command-name>", ":cli-skill-", "skill/",
+];
 /** A typed `/x`: at the start of a JSON string or after a newline inside it. */
 export const LEADING_SLASH = ['"content":"/', '"text":"/', "\\n/"];
 
@@ -279,33 +325,49 @@ export const readPi: StoreReader = (store, since, ledger, io) =>
     files: () => collectJsonlFiles(store.root),
     needles: PI_NEEDLES,
     skip: ['"role":"toolResult"'],
-    open: (file) => ({
-      record(rec, state) {
-        if (rec.type === "session") {
-          state.sessionId = asString(rec.id) ?? state.sessionId;
-          state.cwd = asString(rec.cwd) ?? state.cwd;
-          return;
-        }
-        const message = rec.type === "message" ? asRecord(rec.message) : undefined;
-        if (!message) return;
-        let refs: UseRef[] = [];
-        if (message.role === "user") refs = [...typed(message.content), ...injected(message.content)];
-        else if (message.role === "assistant" && Array.isArray(message.content)) {
-          refs = message.content.flatMap((block) => {
-            const b = asRecord(block);
-            const name = b?.type === "toolCall" ? asString(b.name) : undefined;
-            return name ? detectToolUse(name, b!.arguments) : [];
-          });
-        }
-        if (!refs.length) return;
-        return {
-          sessionId: state.sessionId ?? basename(file, ".jsonl"),
-          ts: toIso(rec.timestamp) ?? toIso(message.timestamp),
-          project: useProject(state.cwd, io),
-          refs,
-        };
-      },
-    }),
+    open: (file) => {
+      const tracker = new DiscoveryTracker();
+      return {
+        record(rec, state) {
+          if (rec.type === "session") {
+            state.sessionId = asString(rec.id) ?? state.sessionId;
+            state.cwd = asString(rec.cwd) ?? state.cwd;
+            return;
+          }
+          const message = rec.type === "message" ? asRecord(rec.message) : undefined;
+          if (!message) return;
+          const sessionId = state.sessionId ?? basename(file, ".jsonl");
+          const ts = toIso(rec.timestamp) ?? toIso(message.timestamp);
+          let refs: UseRef[] = [];
+          let loadTokens = 0;
+          if (message.role === "user") refs = [...typed(message.content), ...injected(message.content)];
+          else if (message.role === "assistant" && Array.isArray(message.content)) {
+            for (const block of message.content) {
+              const b = asRecord(block);
+              const name = b?.type === "toolCall" ? asString(b.name) : undefined;
+              if (!name) continue;
+              tracker.note(sessionId, ts, name, b!.arguments);
+              const hit = detectToolUse(name, b!.arguments);
+              if (hit.some((r) => r.how === "called" || r.how === "read")) {
+                loadTokens += estimateToolTokens(name, b!.arguments);
+              }
+              refs.push(...hit);
+            }
+          }
+          if (!refs.length) return;
+          const perf = refs.some((r) => r.how === "called" || r.how === "read")
+            ? tracker.consume(sessionId, ts, loadTokens)
+            : undefined;
+          return {
+            sessionId,
+            ts,
+            project: useProject(state.cwd, io),
+            refs,
+            ...perf,
+          };
+        },
+      };
+    },
   });
 
 // ---------------------------------------------------------------- grok
