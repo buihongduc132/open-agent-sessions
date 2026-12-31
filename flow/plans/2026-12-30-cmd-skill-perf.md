@@ -1,4 +1,4 @@
-# Cost, time and age of commands and skills: Implementation Plan (rev 4)
+# Cost, time and age of commands and skills: Implementation Plan (rev 5)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpower-subagent-driven-development to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -251,6 +251,33 @@ RED and GREEN are different agents. Tests run in pueue group `oas:test`.
 - Tokens and price per load include inline loads; loads, calls, requests and time do not (R5).
 - A machine without cost data has no `active` entry. Loose steps are priced with all three terms of R1.
 - New counts whole UTC days, the edge day included.
+
+## Amendment A1 (2026-12-31): converge with the second implementation
+While this lane was down (gateway 503), another agent was asked to go on and merged its own version: `open-agent-sessions` #90 (`ce26a36`) and `cli-agent-cmd` `22f1f9c`; both are live. Two implementations of one capability → one survivor each.
+
+Live data of that version (page of 2026-12-31T00:19Z, 741 items):
+| figure on the page | what the code does | effect |
+|---|---|---|
+| load time | time from a search call to the load; 0 without a search; the claude, hermes and zcode readers are not covered | typical time is 0 ms for 737 of 741 items |
+| all sessions (9,963) | sessions that have a use event | the share of all sessions [U5] is wrong; main4 alone has about 17,700 sessions |
+| turns (32,180) | number of use events | list cost is not per request; main4 claude alone has 591,514 requests |
+| load tokens | size of the arguments of the tool call | not the text that was loaded |
+| list cost of commands | fixed 0 | the claude transcripts hold 13k tokens of command lines and 14k of other files per session (B4) |
+
+| capability | impl A (this plan) | impl B (merged) | survivor | retire |
+|---|---|---|---|---|
+| measure a load (time, calls, tokens) | `src/uses/perf-*.ts` | `DiscoveryTracker`, `estimateToolTokens`, `UseEvent.load*`, ledger columns `load_*` | A | RT1 |
+| find a search call | `detectLoads` | `isDiscoveryCall` | A | RT1 |
+| price and count per item, all sessions | `perf-report.ts`, `active` | `ItemPerf`, `SkillsSummary`, `sessionCount`, `turnCount`, `descBytes`, `bodyBytes` | A | RT1 |
+| page: cost view | `usage_heatmap.cost.js` | `drawPerf` | A | RT2 |
+| page: levels, tint, uses per session | css levels h1-h8 with a second hue, tint a/b, measure switch | one-hue h6-h8, `kind-*`, "n (x%)" beside the name | A | RT2 |
+| page: created in the last 7 / 14 / 30 days | view New (newest first, by date) | filter Created on every view | both, one state: see below | - |
+
+- RT1: `git merge origin/main`, then remove the code of impl B named above and its tests; keep everything else of that merge (#87-#89, catalog, network checks). `USES_RULES_VERSION` stays `uses-4`: the detection rules are the same and no machine reads its history a third time. The unused ledger columns stay in existing files and are not created in new ones. Check: `rg "DiscoveryTracker|isDiscoveryCall|estimateToolTokens|loadCalls|ItemPerf|SkillsSummary|sessionCount|turnCount|descBytes|bodyBytes" src test` is empty.
+- RT2: merge origin/main; the page keeps the file split of this plan; `drawPerf`, `kind-*`, `summary` and their tests go. Hash `view=perf` opens Cost, so links that were sent still work.
+- **Created filter stays** [U8]: control `Created: All / 7d / 14d / 30d` in the bar, hash `created=`, works on every view. View New uses the same state: All shows 30 days, a click on 7 / 14 / 30 there sets the filter. The hash key `days` of the RED tests becomes `created`. The tests of impl B for this filter stay.
+- An older `oas` on a peer (#90) sends `load*` fields and no `perf`: they are ignored, the machine is named in `missing`.
+- Order: finish T2 / T4 → merge main in both branches → RT1 / RT2 → T5 → T6 → T7. The other agent's plan and signoff in `bhd-notes` get one line that points here.
 
 ## Signoff
 - Plan rev 4 (`649ecf6`): @V `a9005a28c9556cf51`, 2026-12-30T13:15Z: "**APPROVE** plan rev 4 (`649ecf6`): **good to build**, no blocking finding." Rev 1-3 were rejected (8, 1 and 1 findings, all repaired).
