@@ -49,7 +49,7 @@ function sourceValid(s: SourceTotal, host: string): boolean {
 }
 
 function eventValid(e: UsageEvent, p: UsagePayload, sessions: Set<string>): boolean {
-  if (!e || e.host !== p.host || !text(e.agent) || !text(e.alias) || !text(e.sessionId) ||
+  if (!e || e.host !== p.host || !isAgentKind(e.agent) || !text(e.alias) || !text(e.sessionId) ||
     !nullable(e.project) || !nullable(e.provider) || !nullable(e.model)) return false;
   if (e.netCwd !== undefined && !path(e.netCwd)) return false;
   if (e.projectId !== undefined && (!e.project || !text(e.projectId) || !/^[a-f0-9]{32}$/.test(e.projectId))) return false;
@@ -74,12 +74,13 @@ export function isPayload(value: unknown, window: UsagePayload["window"]): value
     !count(p.ledgerFiles) || !Array.isArray(p.links) || !quotaValid(p.quota, p.host)) return false;
   if (!p.links.every(l => Array.isArray(l) && l.length === 2 && text(l[0]) && text(l[1]) && /^[^:]+:.+$/.test(l[1]))) return false;
   const shipped = new Map<string, Amount>();
-  const agents = new Set<string>();
+  const excluded = new Map<string, number>();
   let rawTokens = 0;
   let rawEvents = 0;
   for (const s of p.sources) {
     if (!sourceValid(s, p.host) || shipped.has(s.source)) return false;
-    if (s.netPath === undefined) agents.add(s.source.split(":")[0]);
+    const agent = s.source.split(":")[0];
+    excluded.set(agent, (excluded.get(agent) ?? 0) + s.outOfWindow.events + s.undated.events);
     rawTokens += s.raw.tokens;
     rawEvents += s.raw.events;
     if (!count(rawTokens) || !count(rawEvents)) return false;
@@ -87,15 +88,24 @@ export function isPayload(value: unknown, window: UsagePayload["window"]): value
   }
   const sessions = new Set<string>();
   for (const key of p.requestSessions) {
-    if (!text(key) || !key.includes("|") || !agents.has(key.split("|")[0]) || !text(key.slice(key.indexOf("|") + 1))) return false;
+    if (!text(key) || !key.includes("|") || !text(key.slice(key.indexOf("|") + 1))) return false;
     if (sessions.has(key)) return false;
     sessions.add(key);
   }
+  const unshipped = new Set(sessions);
   for (const e of p.events) {
     if (!eventValid(e, p, sessions)) return false;
     const amount = shipped.get(e.agent + ":" + e.alias);
     if (!amount) return false;
     add(amount, e);
+    if (e.granularity === "request") unshipped.delete(e.agent + "|" + e.sessionId);
+  }
+  // Each extra session needs a distinct excluded request from the same agent.
+  for (const key of unshipped) {
+    const agent = key.slice(0, key.indexOf("|"));
+    const remaining = excluded.get(agent) ?? 0;
+    if (!remaining) return false;
+    excluded.set(agent, remaining - 1);
   }
   return p.sources.every(s => equal(s.shipped, shipped.get(s.source)!));
 }

@@ -1,8 +1,9 @@
+import { unknownTokens } from "./dedupe";
 import { contentEvidence, markCopies, tokenFallback } from "./evidence";
 import { networkTarget } from "../shared/mounts";
 /**
- * Claude usage extractor (plan R2): one request-level event per `message.id`; the last streamed record wins,
- * earlier ones count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
+ * Claude usage extractor (plan R2): one request-level event per `message.id`; the last measured stream record wins,
+ * other records count as `superseded`. Transcripts are append-only JSONL, so an optional per-file cache keeps
  * the parsed usage records (ids, timestamps, model names, numbers only — never text) plus the byte offset read,
  * and the next run reads only the appended bytes. A shrunk or replaced file is read again from the start.
  */
@@ -39,7 +40,7 @@ export interface ClaudeUsageCache {
   flush(keep: Set<string>): void;
 }
 
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 
 /** `<base>/usage/claude-<alias>.json`, base default `~/.cache/oas`. */
 export function claudeUsageCachePath(alias: string, baseDir?: string): string {
@@ -138,9 +139,9 @@ function readFrom(file: string, entry: FileEntry): void {
 }
 
 function parseLine(line: string, entry: FileEntry): void {
-  const usage = line.includes('"usage"') && line.includes('"assistant"');
+  const assistant = line.includes('"assistant"');
   const wantMeta = (entry.cwd === null && line.includes('"cwd"')) || (entry.sessionId === null && line.includes('"sessionId"'));
-  if (!usage && !wantMeta) return;
+  if (!assistant && !wantMeta) return;
   let rec: Record<string, unknown>;
   try {
     const parsed = JSON.parse(line);
@@ -153,8 +154,17 @@ function parseLine(line: string, entry: FileEntry): void {
   if (entry.sessionId === null) entry.sessionId = asString(rec.sessionId) ?? null;
   if (rec.type !== "assistant") return;
   const message = asRecord(rec.message);
-  const u = asRecord(message?.usage);
-  if (!message || !u) return;
+  if (!message) return;
+  const counts = asRecord(message.usage);
+  if (!counts) {
+    const content = message.content;
+    const hasContent = Array.isArray(content) ? content.length > 0 : !!asString(content);
+    if (rec.isApiErrorMessage || rec.isMeta || message.error || message.model === "<synthetic>" ||
+      message.role !== "assistant" || !asString(message.id) || !asString(message.model) ||
+      message.stop_reason === null || message.stop_reason === "error" ||
+      (!message.stop_reason && !hasContent)) return;
+  }
+  const u = counts ?? {};
   const cw = n(u.cache_creation_input_tokens);
   entry.recs.push([
     asString(message.id) ?? `#anon${entry.anon++}`,
@@ -229,8 +239,9 @@ export function extractClaudeUsage(files: string[], ctx: ExtractCtx, cache?: Cla
       }
       if (entry.anon) markCopies([...byId.values()].map(list => list[list.length - 1]));
       for (const list of byId.values()) {
-        for (const ev of list.slice(0, -1)) acc.superseded(ev);
-        acc.push(list[list.length - 1]);
+        const winner = list.findLast(ev => !unknownTokens(ev)) ?? list[list.length - 1];
+        for (const ev of list) if (ev !== winner) acc.superseded(ev);
+        acc.push(winner);
       }
     } catch (error) {
       acc.fail(`${file}: ${(error as Error).message}`);

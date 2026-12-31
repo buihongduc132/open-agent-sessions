@@ -122,8 +122,10 @@ export function extractOpencodeUsageFromDb(db: Database, ctx: ExtractCtx, label 
       } catch {
         continue;
       }
-      const tokens = asRecord(d.tokens);
-      if (!tokens) continue;
+      const counts = asRecord(d.tokens);
+      if (!counts && (d.error || d.modelID === "<synthetic>" || d.finish === "error" || d.finish === "aborted" ||
+        (!asString(d.finish) && !asRecord(d.time)?.completed))) continue;
+      const tokens = counts ?? {};
       const cache = asRecord(tokens.cache);
       acc.push({
         ...base(ctx, r.session_id),

@@ -31,8 +31,10 @@ export function extractPiUsage(files: string[], ctx: ExtractCtx): ExtractResult 
         if (rec.type !== "message") continue;
         const message = asRecord(rec.message);
         if (!message || message.role !== "assistant") continue;
-        const usage = asRecord(message.usage);
-        if (!usage) continue;
+        const counts = asRecord(message.usage);
+        if (!counts && (message.error || message.errorMessage || message.model === "<synthetic>" ||
+          !["stop", "length", "toolUse"].includes(asString(message.stopReason) ?? ""))) continue;
+        const usage = counts ?? {};
         pending.push({ responseId: asString(message.responseId), entryId: asString(rec.id) ?? `line${pending.length}`, ev: {
           ...base(ctx, sessionId),
           requestId: null,
