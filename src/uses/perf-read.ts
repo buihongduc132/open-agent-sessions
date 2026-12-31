@@ -149,6 +149,16 @@ function hermesDb(store: FoundStore, sinceMs: number, ledger: PerfLedger): void 
     const rows = db.query<Record<string, unknown>, [string]>(
       "SELECT id, role, content, tool_calls, tool_call_id, timestamp FROM messages WHERE session_id = ? ORDER BY id",
     );
+    let broken: string | null = null;
+    /** The list of a session; a damaged prompt table costs the list, not the loads. */
+    const listText = (id: string): string | null => {
+      try {
+        return prompt.get(id)?.system_prompt ?? null;
+      } catch (error) {
+        broken ??= (error as Error).message.split("\n")[0];
+        return null;
+      }
+    };
     const sessions = db
       .query<{ id: string; last: number; ts: number }, [number]>(
         "SELECT session_id AS id, max(id) AS last, max(timestamp) AS ts FROM messages GROUP BY session_id HAVING max(timestamp) >= ?",
@@ -157,10 +167,11 @@ function hermesDb(store: FoundStore, sinceMs: number, ledger: PerfLedger): void 
     for (const s of sessions) {
       const unit = { path: `${store.root}#${s.id}`, size: s.last, mtimeMs: s.ts * 1000 };
       if (ledger.known(unit)) continue;
-      const reader = openHermesSession(store, { id: s.id, system_prompt: prompt.get(s.id)?.system_prompt ?? null });
+      const reader = openHermesSession(store, { id: s.id, system_prompt: listText(s.id) });
       for (const row of rows.iterate(s.id)) reader.push(row);
       keep(ledger, unit, reader);
     }
+    if (broken) process.stderr.write(`oas skills: cost pass: ${store.agent}:${store.alias}: lists not read: ${broken}\n`);
   } finally {
     db.close();
   }

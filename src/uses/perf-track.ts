@@ -75,7 +75,7 @@ function collect(facts: Fact[], foreign: ReadonlySet<string>) {
         ofRequest.set(fact.request, (ofRequest.get(fact.request) ?? 0) + 1);
         break;
       case "result":
-        if (callIds.has(fact.id)) answers.set(fact.id, { ...arrival(), ts: fact.ts, chars: fact.chars, saved: fact.saved });
+        if (callIds.has(fact.id) && !answers.has(fact.id)) answers.set(fact.id, { ...arrival(), ts: fact.ts, chars: fact.chars, saved: fact.saved });
         break;
       case "body": {
         const answer = answers.get(fact.id);

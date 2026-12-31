@@ -13,8 +13,20 @@ export function openHermesSession(store: StoreRef, session: HermesSession): Fact
   const log = new FactLog();
   const list = session.system_prompt ? hermesList(session.system_prompt) : null;
   if (list) log.facts.push({ t: "list", ...list });
+  const seen = new Set<string>();
+  let copying = false;
   return {
     push(row) {
+      // a compaction in place appends the kept messages again (new id, same time): no new request, and the text before
+      // them is gone from the context
+      const key = `${row.role} ${row.timestamp} ${Bun.hash(String(row.tool_call_id ?? row.tool_calls ?? ""))}`;
+      if (seen.has(key)) {
+        if (!copying) log.facts.push({ t: "compact" });
+        copying = true;
+        return;
+      }
+      seen.add(key);
+      copying = false;
       const ts = toIso(row.timestamp);
       log.day(ts);
       if (row.role === "user") {
