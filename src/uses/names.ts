@@ -37,8 +37,8 @@ export function normalizeName(raw: string): { kind: RefKind; name: string } | nu
  */
 const CMD_ROOT = String.raw`(?:^|\/)(?:\.pi\/agent\/prompts|cli-agent-cmd\/cmds\/pi|cmd-pallet\/repo\/cmds\/pi|\.codex[^/]*\/prompts|\.claude[^/]*\/commands\/pi)`;
 const CMD_FILE = new RegExp(`${CMD_ROOT}\\/+([^/]+)\\.md$`);
-/** A file behind a command: `_references` / `_script` below a cmd root. */
-const CMD_REF = new RegExp(`${CMD_ROOT}\\/+((?:_references|_script)\\/[^*$<>]*[^/*$<>])$`);
+/** A file behind a command: `_references` / `_script` below a cmd root. Text with shell signs is no file name. */
+const CMD_REF = new RegExp(String.raw`${CMD_ROOT}\/+((?:_references|_script)\/(?:[^*$<>|&;()"'{}\\\s]*[^/*$<>|&;()"'{}\\\s]))$`);
 const AGY_CMD_COPY = /(?:^|\/)\.gemini\/agy-cmd-skills\/+([^/]+)\/SKILL\.md$/;
 
 /** A content hash as dir name (a bot's skill revision copies) is not a name. */
