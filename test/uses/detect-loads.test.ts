@@ -151,3 +151,27 @@ describe("detectToolUse stays as it is", () => {
     expect((await bash(command)).map((l) => l.target)).toEqual(["item", "ref", "search"]);
   });
 });
+
+describe("shell text is no part of a file name", () => {
+  const FILE = `${PROMPTS}/_script/spb-reuse-refactor/size_ratchet.py`;
+  const NAME = "_script/spb-reuse-refactor/size_ratchet.py";
+  const refNames = async (command: string) => (await bash(command)).filter((l) => l.target === "ref").map((l) => l.name);
+
+  test("a path inside a quoted `$(...)` of a sed script ends at the file name", async () => {
+    for (const inner of [`rg -n 'EXCLUDE *=' ${FILE} | cut -d: -f1`, `grep -n x ${FILE}`]) {
+      expect(await refNames(`sed -n "$(${inner}),+6p" ${FILE}`)).toEqual([NAME]);
+    }
+  });
+
+  test("the same when nothing else in the command reads that file", async () => {
+    const found = await refNames(`sed -n "$(grep -n x ${FILE} | cut -d: -f1),+6p" /tmp/notes.txt`);
+    expect(found.filter((name) => name !== NAME)).toEqual([]);
+  });
+
+  test("an awk program is no file below the folder of `cd`", async () => {
+    const cd = `cd ${PROMPTS}/_script/ops-disk-cleanup`;
+    const awk = `awk -F'\\t' '{printf "%s\\t%s\\n",substr($1,1,60),$2}'`;
+    expect(await refNames(`${cd} && grep -i beet held.tsv | ${awk} | sort`)).toEqual([]);
+    expect(await refNames(`${cd} && ${awk} held.tsv`)).toEqual(["_script/ops-disk-cleanup/held.tsv"]);
+  });
+});
