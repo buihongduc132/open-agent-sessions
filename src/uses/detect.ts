@@ -120,6 +120,47 @@ function walk(tool: string, raw: unknown, add: Sink, depth: number): void {
   if (READ_TOOLS.has(tool) || WRITE_TOOLS.has(tool)) fileUses(tool, input, add);
 }
 
+/** True when a tool call is a cmd/skill discovery action (search/list) rather than a direct load. */
+export function isDiscoveryCall(tool: string, raw: unknown, depth = 0): boolean {
+  if (depth > 4) return false;
+  const input = parsed(raw);
+  const rec = asRecord(input);
+  if (rec) {
+    if (tool.endsWith("call_mcp_tool")) {
+      const inner = asString(rec.ToolName);
+      return inner ? isDiscoveryCall(inner, rec.Arguments ?? {}, depth + 1) : false;
+    }
+    if (tool === "tool_call") {
+      const calls = parsed(rec.calls);
+      for (const c of Array.isArray(calls) ? calls : [rec]) {
+        const call = asRecord(c);
+        const inner = asString(call?.name);
+        if (inner && isDiscoveryCall(inner, call!.arguments ?? {}, depth + 1)) return true;
+      }
+      return false;
+    }
+    if (tool === "use_tool" || tool.endsWith("hub_invoke")) {
+      const inner = asString(rec.tool_name);
+      return inner ? isDiscoveryCall(inner, rec.tool_input ?? rec.arguments ?? {}, depth + 1) : false;
+    }
+  }
+  if (tool.endsWith("cmd_search") || tool.endsWith("cmd_list")) return true;
+  if (tool.endsWith("cmd_palette") && rec) {
+    const act = asString(rec.subaction) ?? asString(rec.action);
+    return act === "search" || act === "list";
+  }
+  if (SHELL_TOOLS.has(tool) && rec) {
+    const action = asRecord(rec.action);
+    const command = rec.command ?? rec.cmd ?? rec.CommandLine ?? action?.command;
+    const cmdStr = Array.isArray(command) ? command.join(" ") : asString(command);
+    if (cmdStr) {
+      if (/\bcmd-pallet\s+(?:search|list)\b/.test(cmdStr)) return true;
+      if (/\b(?:rg|fd|find)\b/.test(cmdStr) && /(?:cmds|skills|prompts)\//.test(cmdStr)) return true;
+    }
+  }
+  return false;
+}
+
 /** `input` = argument object, or the JavaScript of codex `exec`, or the patch string of `apply_patch`. */
 export function detectToolUse(toolName: string, input: unknown): UseRef[] {
   const refs = refSet();

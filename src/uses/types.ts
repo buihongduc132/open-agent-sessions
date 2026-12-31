@@ -18,7 +18,7 @@ export type UseHow = "typed" | "called" | "read" | "edit" | "scan";
 export const USE_HOWS: readonly UseHow[] = ["typed", "called", "read"];
 export const SCAN_LIMIT = 10;
 /** Bump on every change of a detection rule: the ledger then reads every file again and replaces its events. */
-export const USES_RULES_VERSION = "uses-3";
+export const USES_RULES_VERSION = "uses-4";
 
 export interface UseRef {
   kind: RefKind;
@@ -36,6 +36,9 @@ export interface UseEvent extends UseRef {
   /** ISO, never null: records without a timestamp take the file mtime. */
   ts: string;
   project: string | null;
+  loadCalls?: number;
+  loadMs?: number;
+  loadTokens?: number;
 }
 
 /** One session store on this machine. root = directory or sqlite file, by agent. */
@@ -67,6 +70,8 @@ export interface UsesPayload {
   sources: UseSource[];
   /** [sessionId, "channel:thread_ts"] from local app ledgers, oldest first. */
   links: [string, string][];
+  sessionCount?: number;
+  turnCount?: number;
 }
 
 export interface CatalogEntry {
@@ -81,6 +86,8 @@ export interface CatalogEntry {
   /** Earlier names from git renames that are no longer in the catalog; their uses count for this item. */
   formerNames: string[];
   path: string;
+  descBytes?: number;
+  bodyBytes?: number;
 }
 
 /**
@@ -92,11 +99,23 @@ export type ItemStatus = "used" | "rare" | "never" | "new" | "undated";
 export const ITEM_STATUSES: readonly ItemStatus[] = ["used", "rare", "never", "new", "undated"];
 export const RARE_MAX_SESSIONS = 2;
 
+export interface ItemPerf {
+  loadCallsAvg: number;
+  loadMsP50: number;
+  loadMsP95: number;
+  loadMsTotal: number;
+  loadTokensTotal: number;
+  loadUsd: number;
+  globalContextTokens: number;
+  globalContextUsd: number;
+}
+
 export interface ReportItem extends CatalogEntry {
   sessions: number;
   uses: number;
   lastUsed: string | null;
   status: ItemStatus;
+  perf?: ItemPerf;
 }
 
 /** One item in one session on one UTC day. */
@@ -126,6 +145,12 @@ export interface ReportHost {
   error?: string;
 }
 
+export interface SkillsSummary {
+  totalSessions: number;
+  totalTurns: number;
+  normalizedUsdPer1MTokens: number;
+}
+
 export interface SkillsReport {
   window: { since: string; until: string };
   generatedAt: string;
@@ -138,6 +163,7 @@ export interface SkillsReport {
   unlisted: { name: string; sessions: number; uses: number; lastUsed: string }[];
   /** Records left out of the counts. */
   excluded: { edit: number; scan: number; maintenance: number; duplicate: number };
+  summary?: SkillsSummary;
 }
 
 export const SKILLS_FORMATS = ["json", "text", "events"] as const;

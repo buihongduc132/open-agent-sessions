@@ -212,6 +212,17 @@ describe("catalog with a full clone of the same origin", () => {
     const c = await full();
     expect(get(c, "skill", "api-route-probe")).toMatchObject({ description: "pi only", addedAt: null, formerNames: [] });
   });
+
+  test("BN-141: skill has positive descBytes (UTF-8) and bodyBytes; cmd has descBytes 0 and positive bodyBytes", async () => {
+    const c = await full();
+    const skill = get(c, "skill", "abw") as CatalogEntry & { descBytes?: number; bodyBytes?: number };
+    const cmd = get(c, "cmd", "fresh") as CatalogEntry & { descBytes?: number; bodyBytes?: number };
+    expect(skill.descBytes).toBe(Buffer.byteLength("abw\nbrowser work"));
+    expect(skill.descBytes).toBeGreaterThan(0);
+    expect(skill.bodyBytes).toBeGreaterThan(0);
+    expect(cmd.descBytes).toBe(0);
+    expect(cmd.bodyBytes).toBeGreaterThan(0);
+  });
 });
 
 describe("catalog without the history", () => {

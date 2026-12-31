@@ -3,8 +3,8 @@
  */
 import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { statSync, unlinkSync, writeFileSync, appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { USES_RULES_VERSION } from "../../src/uses/types";
 import { ALL_TIME, at, load, pick, retag, sandbox, use, writeText } from "./fixtures";
 
@@ -133,6 +133,45 @@ describe("use ledger", () => {
     expect(results).toEqual([{ code: 0, err: "" }, { code: 0, err: "" }]);
     const ledger = await open();
     expect(ledger.events(...ALL_TIME).length).toBe(300);
+    ledger.close();
+  });
+
+  test("BN-141: USES_RULES_VERSION is uses-4 and persists/migrates loadCalls, loadMs, loadTokens", async () => {
+    expect(USES_RULES_VERSION).toBe("uses-4");
+
+    // Simulate an older uses-3 database without load_calls, load_ms, load_tokens columns.
+    mkdirSync(dirname(dbPath()), { recursive: true });
+    const legacyDb = new Database(dbPath(), { create: true });
+    legacyDb.exec(`
+      CREATE TABLE events (
+        agent TEXT NOT NULL, alias TEXT NOT NULL, session_id TEXT NOT NULL, ts TEXT NOT NULL,
+        kind TEXT NOT NULL, name TEXT NOT NULL, how TEXT NOT NULL, loose INTEGER NOT NULL,
+        host TEXT NOT NULL, project TEXT, file TEXT, uuid TEXT,
+        PRIMARY KEY (agent, alias, session_id, ts, kind, name, how)
+      );
+      CREATE TABLE files (
+        path TEXT PRIMARY KEY, rules TEXT NOT NULL, size INTEGER NOT NULL, pos INTEGER NOT NULL,
+        head TEXT NOT NULL, tail TEXT NOT NULL, session_id TEXT, cwd TEXT, ts TEXT, mtime REAL, born REAL
+      );
+      CREATE TABLE oldest (agent TEXT NOT NULL, alias TEXT NOT NULL, ts TEXT NOT NULL, PRIMARY KEY (agent, alias));
+      CREATE TABLE days (agent TEXT NOT NULL, alias TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (agent, alias, day));
+      CREATE TABLE dated (path TEXT PRIMARY KEY);
+      CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      INSERT INTO meta (key, value) VALUES ('rules', 'uses-3');
+    `);
+    legacyDb.close();
+
+    let ledger = await open();
+    const perfEvent = use({ ts: at(1), loadCalls: 3, loadMs: 1450, loadTokens: 600 } as any);
+    ledger.add([perfEvent]);
+    ledger.close();
+
+    ledger = await open();
+    const events = ledger.events(...ALL_TIME) as Array<ReturnType<typeof use> & { loadCalls?: number; loadMs?: number; loadTokens?: number }>;
+    expect(events.length).toBe(1);
+    expect(events[0].loadCalls).toBe(3);
+    expect(events[0].loadMs).toBe(1450);
+    expect(events[0].loadTokens).toBe(600);
     ledger.close();
   });
 });

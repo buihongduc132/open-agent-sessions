@@ -1,9 +1,10 @@
 /**
  * RED [U1]: detection rules D0-D4, D8 and the inject-hook marker. Module: src/uses/detect.ts (pure).
  */
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import type { RefKind, UseHow, UseRef } from "../../src/uses/types";
-import { cmdPath, load, markerBlock, ref, skillPath, sortRefs } from "./fixtures";
+import { ALL_TIME, cmdPath, load, markerBlock, ref, sandbox, skillPath, sortRefs, writeJsonl } from "./fixtures";
 import { slashCommand } from "./stores";
 
 const mod = () => load("uses/detect");
@@ -433,5 +434,67 @@ describe("typed text (D8)", () => {
     expect(await typed("earlier :cmd-pallet-old-one:\n[current message from someone]\n:cmd-pallet-spb-plan:")).toEqual([
       ref("cmd", "spb-plan", "typed", true),
     ]);
+  });
+});
+
+describe("BN-141 discovery & load episode tracking", () => {
+  const boxes: ReturnType<typeof sandbox>[] = [];
+  afterEach(() => {
+    while (boxes.length) boxes.pop()!.done();
+  });
+
+  test("isDiscoveryCall detects cmd_palette (search/list), cmd_search, cmd_list and rejects non-discovery calls", async () => {
+    const { isDiscoveryCall } = await mod();
+    expect(typeof isDiscoveryCall).toBe("function");
+    expect(isDiscoveryCall("cmd_palette", { subaction: "search", query: "spb" })).toBe(true);
+    expect(isDiscoveryCall("cmd_palette", { subaction: "list" })).toBe(true);
+    expect(isDiscoveryCall("mcp__cmd-pallet__cmd_palette", { action: "search", query: "spb" })).toBe(true);
+    expect(isDiscoveryCall("cmd_search", { query: "spb" })).toBe(true);
+    expect(isDiscoveryCall("mcp__cmd-pallet__cmd_search", { query: "spb" })).toBe(true);
+    expect(isDiscoveryCall("cmd_list", {})).toBe(true);
+    expect(isDiscoveryCall("mcp__cmd-pallet__cmd_list", {})).toBe(true);
+
+    expect(isDiscoveryCall("cmd_palette", { subaction: "read", name: "spb-plan" })).toBe(false);
+    expect(isDiscoveryCall("cmd_palette", { subaction: "run", name: "spb-plan" })).toBe(false);
+    expect(isDiscoveryCall("cmd_get", { name: "spb-plan" })).toBe(false);
+    expect(isDiscoveryCall("Read", { file_path: skillPath("abw") })).toBe(false);
+  });
+
+  test("attaches loadCalls, loadMs, loadTokens when discovery calls precede called/read within 120s, and ignores >120s", async () => {
+    const box = sandbox();
+    boxes.push(box);
+    const piDir = join(box.home, ".pi", "agent", "sessions");
+    const dbPath = join(box.root, "uses.sqlite");
+    const t0 = "2026-12-20T10:00:00.000Z";
+    const t1 = "2026-12-20T10:00:01.500Z";
+    const t2 = "2026-12-20T10:00:02.500Z"; // +2500ms from t0
+    const t3 = "2026-12-20T10:03:00.000Z"; // +180s (>120s from t0)
+    const t4 = "2026-12-20T10:06:00.000Z"; // +180s from t3 (>120s)
+
+    writeJsonl(join(piDir, "s1.jsonl"), [
+      { type: "session", id: "s1", cwd: "/nonexistent-oas/proj-alpha" },
+      { type: "message", timestamp: t0, message: { role: "assistant", content: [{ type: "toolCall", name: "cmd_palette", arguments: { subaction: "search", query: "spb" } }] } },
+      { type: "message", timestamp: t1, message: { role: "assistant", content: [{ type: "toolCall", name: "cmd_list", arguments: {} }] } },
+      { type: "message", timestamp: t2, message: { role: "assistant", content: [{ type: "toolCall", name: "cmd_get", arguments: { name: "spb-plan" } }] } },
+      { type: "message", timestamp: t3, message: { role: "assistant", content: [{ type: "toolCall", name: "cmd_search", arguments: { query: "abw" } }] } },
+      { type: "message", timestamp: t4, message: { role: "assistant", content: [{ type: "toolCall", name: "Read", arguments: { path: skillPath("abw") } }] } },
+    ]);
+
+    const { openUseLedger } = await load("uses/ledger");
+    const { readPi } = await load("uses/readers-jsonl");
+    const ledger = openUseLedger(dbPath);
+    readPi({ agent: "pi", alias: "main", root: piDir }, "2026-12-01T00:00:00.000Z", ledger);
+    const events = ledger.events(...ALL_TIME) as Array<{ name: string; loadCalls?: number; loadMs?: number; loadTokens?: number }>;
+    ledger.close();
+
+    const spb = events.find((e) => e.name === "spb-plan");
+    expect(spb).toBeDefined();
+    expect(spb!.loadCalls).toBeGreaterThanOrEqual(2);
+    expect(spb!.loadMs).toBe(2500);
+    expect(spb!.loadTokens).toBeGreaterThan(0);
+
+    const abw = events.find((e) => e.name === "abw");
+    expect(abw).toBeDefined();
+    expect(abw!.loadMs ?? 0).toBe(0);
   });
 });

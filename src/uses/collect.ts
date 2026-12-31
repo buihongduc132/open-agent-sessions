@@ -82,7 +82,7 @@ export function collectLocalUses(home: string, host: string, window: Window, opt
     }));
     const sessions = new Set(events.map((e) => e.sessionId));
     const links = readLedgerLinks(defaultStateDir(home)).links.filter(([sid]) => sessions.has(sid));
-    return { host, window, events, sources, links };
+    return { host, window, events, sources, links, sessionCount: sessions.size, turnCount: events.length };
   } finally {
     ledger.close();
   }

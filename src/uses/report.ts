@@ -6,10 +6,12 @@ import {
   RARE_MAX_SESSIONS,
   type CatalogEntry,
   type ItemKind,
+  type ItemPerf,
   type ItemStatus,
   type ReportHost,
   type ReportItem,
   type SkillsReport,
+  type SkillsSummary,
   type UseEvent,
   type UseRow,
   type UsesPayload,
@@ -32,7 +34,14 @@ export interface ReportInput {
 }
 
 const DUPLICATE_MS = 60_000;
+const NORMALIZED_USD_PER_1M_TOKENS = 3.0;
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+
+function percentile(sorted: number[], p: number): number {
+  if (!sorted.length) return 0;
+  const idx = Math.max(0, Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1));
+  return sorted[idx];
+}
 
 interface Names {
   exact: Map<string, CatalogEntry>;
@@ -111,14 +120,47 @@ interface Tally {
   sessions: Set<string>;
   uses: number;
   last: string;
+  loadCalls: number[];
+  loadMs: number[];
+  loadTokensTotal: number;
 }
 
 function tally(map: Map<string, Tally>, key: string, use: Use): void {
   let t = map.get(key);
-  if (!t) map.set(key, (t = { sessions: new Set(), uses: 0, last: "" }));
+  if (!t) map.set(key, (t = { sessions: new Set(), uses: 0, last: "", loadCalls: [], loadMs: [], loadTokensTotal: 0 }));
   t.sessions.add(use.session);
   t.uses++;
   if (use.event.ts > t.last) t.last = use.event.ts;
+  if (use.event.how === "called" || use.event.how === "read") {
+    const calls = use.event.loadCalls && use.event.loadCalls > 0 ? use.event.loadCalls : 1;
+    t.loadCalls.push(calls);
+    if (use.event.loadMs !== undefined) t.loadMs.push(use.event.loadMs);
+    const tokens = use.event.loadTokens && use.event.loadTokens > 0 ? use.event.loadTokens : Math.ceil((use.item?.bodyBytes ?? 0) / 4);
+    t.loadTokensTotal += tokens;
+  }
+}
+
+function buildItemPerf(t: Tally | undefined, entry: CatalogEntry, totalTurns: number): ItemPerf {
+  const calls = t?.loadCalls ?? [];
+  const loadCallsAvg = calls.length ? calls.reduce((a, b) => a + b, 0) / calls.length : 0;
+  const ms = [...(t?.loadMs ?? [])].sort((a, b) => a - b);
+  const loadMsP50 = percentile(ms, 0.5);
+  const loadMsP95 = percentile(ms, 0.95);
+  const loadMsTotal = ms.reduce((a, b) => a + b, 0);
+  const loadTokensTotal = t?.loadTokensTotal ?? 0;
+  const loadUsd = (loadTokensTotal / 1_000_000) * NORMALIZED_USD_PER_1M_TOKENS;
+  const globalContextTokens = Math.ceil((entry.descBytes ?? 0) / 4) * totalTurns;
+  const globalContextUsd = (globalContextTokens / 1_000_000) * NORMALIZED_USD_PER_1M_TOKENS;
+  return {
+    loadCallsAvg,
+    loadMsP50,
+    loadMsP95,
+    loadMsTotal,
+    loadTokensTotal,
+    loadUsd,
+    globalContextTokens,
+    globalContextUsd,
+  };
 }
 
 export function buildSkillsReport(input: ReportInput): SkillsReport {
@@ -197,12 +239,32 @@ export function buildSkillsReport(input: ReportInput): SkillsReport {
     if (event.ts > row.last) row.last = event.ts;
   }
 
+  let totalSessions = 0;
+  let totalTurns = 0;
+  for (const p of payloads) {
+    const pEvents = p.events.filter((e) => inWindow(e.ts, window));
+    totalSessions += p.sessionCount ?? new Set(pEvents.map((e) => `${e.agent}\u0000${e.sessionId}`)).size;
+    totalTurns += p.turnCount ?? pEvents.length;
+  }
+  const summary: SkillsSummary = {
+    totalSessions,
+    totalTurns,
+    normalizedUsdPer1MTokens: NORMALIZED_USD_PER_1M_TOKENS,
+  };
+
   const items: ReportItem[] = catalog
     .filter((e) => !kind || e.kind === kind)
     .map((e) => {
       const t = perItem.get(`${e.kind}\u0000${e.name}`);
       const sessions = t?.sessions.size ?? 0;
-      return { ...e, sessions, uses: t?.uses ?? 0, lastUsed: t?.last ?? null, status: status(sessions, e.addedAt, window.since) };
+      return {
+        ...e,
+        sessions,
+        uses: t?.uses ?? 0,
+        lastUsed: t?.last ?? null,
+        status: status(sessions, e.addedAt, window.since),
+        perf: buildItemPerf(t, e, totalTurns),
+      };
     })
     .sort((a, b) => b.sessions - a.sessions || a.name.localeCompare(b.name) || a.kind.localeCompare(b.kind));
 
@@ -219,5 +281,6 @@ export function buildSkillsReport(input: ReportInput): SkillsReport {
     rows: [...rows.values()],
     unlisted,
     excluded,
+    summary,
   };
 }

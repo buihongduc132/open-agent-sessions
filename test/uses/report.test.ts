@@ -338,3 +338,55 @@ describe("rows and hosts [U4]", () => {
     expect(r.sources.map((s) => s.host).sort()).toEqual(["bhd-main2", "bhd-main4"]);
   });
 });
+
+describe("BN-141 summary & item.perf", () => {
+  test("emits summary (totalSessions, totalTurns, normalizedUsdPer1MTokens=3.0) and per-item perf metrics", async () => {
+    const catalog = [
+      entry("skill", "abw", { descBytes: 40, bodyBytes: 2000 } as any),
+      entry("cmd", "spb-plan", { descBytes: 0, bodyBytes: 500 } as any),
+    ];
+    const events = [
+      use({ kind: "skill", name: "abw", sessionId: "s1", ts: at(0), loadCalls: 2, loadMs: 1000, loadTokens: 400 } as any),
+      use({ kind: "skill", name: "abw", sessionId: "s2", ts: at(5), loadCalls: 3, loadMs: 2000, loadTokens: 600 } as any),
+      use({ kind: "skill", name: "abw", sessionId: "s3", ts: at(10), loadCalls: 4, loadMs: 5000, loadTokens: 1000 } as any),
+      use({ kind: "cmd", name: "spb-plan", sessionId: "s1", ts: at(15), loadCalls: 1, loadMs: 200, loadTokens: 100 } as any),
+    ];
+    const r = (await build(catalog, [], {
+      payloads: [payload(events, "bhd-main4", { sessionCount: 5, turnCount: 10 } as any)],
+    })) as any;
+
+    expect(r.summary).toEqual({
+      totalSessions: 5,
+      totalTurns: 10,
+      normalizedUsdPer1MTokens: 3.0,
+    });
+
+    const abw = item(r, "abw", "skill") as any;
+    // globalContextTokens = Math.ceil(40 / 4) * 10 = 100
+    // loadTokensTotal = 400 + 600 + 1000 = 2000
+    // loadUsd = (2000 / 1_000_000) * 3.0 = 0.006
+    // globalContextUsd = (100 / 1_000_000) * 3.0 = 0.0003
+    expect(abw.perf).toMatchObject({
+      loadCallsAvg: 3,
+      loadMsP50: 2000,
+      loadMsP95: 5000,
+      loadMsTotal: 8000,
+      loadTokensTotal: 2000,
+      globalContextTokens: 100,
+    });
+    expect(abw.perf.loadUsd).toBeCloseTo((2000 / 1_000_000) * 3.0, 8);
+    expect(abw.perf.globalContextUsd).toBeCloseTo((100 / 1_000_000) * 3.0, 8);
+
+    const spb = item(r, "spb-plan", "cmd") as any;
+    expect(spb.perf).toMatchObject({
+      loadCallsAvg: 1,
+      loadMsP50: 200,
+      loadMsP95: 200,
+      loadMsTotal: 200,
+      loadTokensTotal: 100,
+      globalContextTokens: 0,
+      globalContextUsd: 0,
+    });
+    expect(spb.perf.loadUsd).toBeCloseTo((100 / 1_000_000) * 3.0, 8);
+  });
+});
